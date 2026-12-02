@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.1](https://github.com/AqueGen/CastAhead/compare/v0.29.0...v0.29.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **toc:** support 12.1.7 (interface 120107) ([#136](https://github.com/AqueGen/CastAhead/issues/136)) ([367917e](https://github.com/AqueGen/CastAhead/commit/367917e2919f66ece8865ce81669055164e561b9))
+
 ## [0.29.0](https://github.com/AqueGen/CastAhead/compare/v0.28.1...v0.29.0) (2026-11-03)
 
 
