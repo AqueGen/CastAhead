@@ -1,7 +1,7 @@
 -- Copyright (c) 2026 AqueGen. All rights reserved. See LICENSE.
 CastAheadOptions = {}
 
-CastAheadOptions.TABS = { "General", "Sounds", "Features", "Development", "Report" }
+CastAheadOptions.TABS = { "General", "Sounds", "Defensives", "RaidFeatures", "Development", "Report" }
 local panels = {}
 local T = CastAheadWindow.THEME
 local UI = CastAheadWindow.UI
@@ -53,7 +53,7 @@ end
 
 -- Forward declarations: Build calls these, and Lua resolves a local by
 -- what it holds at call time, so they must exist as upvalues before it runs.
-local BuildGeneral, BuildSounds, BuildFeatures, BuildDevelopment, BuildReport
+local BuildGeneral, BuildSounds, BuildDefensives, BuildRaidFeatures, BuildDevelopment, BuildReport
 -- Widgets are painted once, when a panel is first built, but storage can
 -- change behind their back: the /ca anchor|grow|offset|center slash commands
 -- and the setup mode all write it. Every widget that displays stored state
@@ -651,24 +651,6 @@ function BuildGeneral(panel)
     table.insert(refreshers, PaintSetup)
     panel.flowTop = 40
 
-    local how = BuildGroup(panel, "Limits", 60)
-    local howText = how:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    howText:SetJustifyH("LEFT")
-    howText:SetTextColor(0.8, 0.8, 0.8)
-    howText:SetSpacing(3)
-    howText:SetPoint("TOPLEFT", how, "TOPLEFT", 10, -26)
-    howText:SetPoint("RIGHT", how, "RIGHT", -10, 0)
-    howText:SetText("- The addon is often silent on the first cast of a mob. It starts with the second cast.\n"
-        .. "- If you always interrupt a mob, the addon may say nothing for that mob.\n"
-        .. "- Some calls are wrong: about 5 to 8 calls in 100.")
-    how:SetScript("OnSizeChanged", function(self)
-        local height = 26 + howText:GetStringHeight() + 10
-        if math.abs(self:GetHeight() - height) > 0.5 then
-            self:SetHeight(height)
-            panel:Relayout()
-        end
-    end)
-
     local what = BuildGroup(panel, "What to call out", 262)
     local whatStage = BuildStage(panel, what)
     local function Filtered()
@@ -897,19 +879,19 @@ function BuildGeneral(panel)
         "Off - no call in the middle of the screen"))
 
     local features = BuildGroup(panel, "Features", 78)
-    for i, read in ipairs({
-        function() return "Defensive calls: " .. (CastAheadConfig.DungeonSaves() and "On" or "Off") end,
-        function()
+    for i, row in ipairs({
+        { page = "Defensives", read = function() return "Defensive calls: " .. (CastAheadConfig.DungeonSaves() and "On" or "Off") end },
+        { page = "RaidFeatures", read = function()
             if not SwitchOn("raidMode") then return "Raid (experimental): Off" end
             return "Raid: defensive " .. OnOff(CastAheadConfig.RaidSaves()) .. ", burst " .. OnOff(CastAheadConfig.BurstCalls())
-        end,
+        end },
     }) do
         local text = features:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         text:SetPoint("TOPLEFT", features, "TOPLEFT", 10, -30 - (i - 1) * 24)
         local open = CastAheadWindow.Button(panel, "Open", 60)
         open:SetPoint("TOPRIGHT", features, "TOPRIGHT", -10, -26 - (i - 1) * 24)
-        open:SetScript("OnClick", function() CastAheadOptions.ShowFeatures() end)
-        table.insert(refreshers, function() text:SetText(read()) end)
+        open:SetScript("OnClick", function() CastAheadUI.ShowTab(row.page) end)
+        table.insert(refreshers, function() text:SetText(row.read()) end)
     end
 
     local extra = BuildGroup(panel, "Advanced", 97)
@@ -930,6 +912,24 @@ function BuildGeneral(panel)
     end
     table.insert(refreshers, FitExtra)
     FitExtra()
+
+    local how = BuildGroup(panel, "Limits", 60)
+    local howText = how:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    howText:SetJustifyH("LEFT")
+    howText:SetTextColor(0.8, 0.8, 0.8)
+    howText:SetSpacing(3)
+    howText:SetPoint("TOPLEFT", how, "TOPLEFT", 10, -26)
+    howText:SetPoint("RIGHT", how, "RIGHT", -10, 0)
+    howText:SetText("- The addon is often silent on the first cast of a mob. It starts with the second cast.\n"
+        .. "- If you always interrupt a mob, the addon may say nothing for that mob.\n"
+        .. "- Some calls are wrong: about 5 to 8 calls in 100.")
+    how:SetScript("OnSizeChanged", function(self)
+        local height = 26 + howText:GetStringHeight() + 10
+        if math.abs(self:GetHeight() - height) > 0.5 then
+            self:SetHeight(height)
+            panel:Relayout()
+        end
+    end)
 end
 
 local function DevButton(panel, label, width, point, command, tip)
@@ -1238,8 +1238,8 @@ end
 
 -- A section's header switch turns its feature on. While it is off the rest of
 -- the section is dimmed and stays editable.
-local function BuildRaidSection(panel)
-    local group = BuildGroup(panel, nil, 150, true)
+function BuildRaidFeatures(panel)
+    local group = BuildGroup(panel, nil, 150)
     local stage = BuildStage(panel, group)
     local raid = BuildSwitch(panel, "raidMode", { "TOPLEFT", group, "TOPLEFT", 10, -6 }, CastAheadOptions.RaidSavesChanged)
     raid.text:SetTextColor(unpack(T.gold))
@@ -1275,22 +1275,25 @@ local function BuildRaidSection(panel)
     end
     table.insert(refreshers, Paint)
     Paint()
-    return group
+
+    local shared = BuildGroup(panel, nil, 48)
+    local text = shared:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    text:SetJustifyH("LEFT")
+    text:SetPoint("LEFT", shared, "LEFT", 10, 0)
+    text:SetPoint("RIGHT", shared, "RIGHT", -80, 0)
+    text:SetTextColor(unpack(T.muted))
+    text:SetText("Boss mod calls, early warning and buttons come from Defensives.")
+    local open = CastAheadWindow.Button(shared, "Open", 60)
+    open:SetPoint("RIGHT", shared, "RIGHT", -10, 0)
+    open:SetScript("OnClick", function() CastAheadUI.ShowTab("Defensives") end)
 end
 
--- The raid section closes the page, `above` pixels under the end of the grouped flow.
-local function PlaceRaid(panel, raid, y, above)
-    PlaceGroup(panel, raid, y + above + COL_GAP, Layout(panel))
-    return above + COL_GAP + raid:GetHeight()
-end
-
-function BuildFeatures(panel)
+function BuildDefensives(panel)
     if not CastAheadSaves then
         local note = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         note:SetPoint("TOPLEFT", panel, "TOPLEFT", COL_X, -6)
         note:SetText("Restart the game to finish the CastAhead update - defensive calls are off until then.")
-        local raid = BuildRaidSection(panel)
-        panel.flowBottom = function(y) return PlaceRaid(panel, raid, y, note:GetStringHeight() + 10) end
+        panel.flowBottom = function() return note:GetStringHeight() + 10 end
         return
     end
     local group = BuildGroup(panel, nil, DEFENSIVES_H)
@@ -1349,7 +1352,6 @@ function BuildFeatures(panel)
     note:SetJustifyV("TOP")
     note:SetWordWrap(true)
     note:SetText("|cffaaaaaaNo shipped defensive lists for this specialization.|r")
-    local raid = BuildRaidSection(panel)
     panel.flowBottom = function(y)
         local width, h = math.max(panel:GetWidth() - 2 * COL_X, 1), 0
         if note:IsShown() then
@@ -1359,7 +1361,7 @@ function BuildFeatures(panel)
             h = note:GetStringHeight() + 10
         end
         if caveat.text:IsShown() then h = h + 10 + caveat.Place(COL_X, y + h + 10, width) end
-        return PlaceRaid(panel, raid, y, h)
+        return h
     end
 
     Paint = function()
@@ -1380,10 +1382,6 @@ function BuildFeatures(panel)
     end
     table.insert(refreshers, Paint)
     table.insert(listRefreshers, Paint)
-end
-
-function CastAheadOptions.ShowFeatures()
-    CastAheadUI.ShowTab("Features")
 end
 
 local BURST_DIFFICULTIES = { { 14, "Normal" }, { 15, "Heroic" }, { 16, "Mythic" }, { 8, "Keys" } }
@@ -1890,14 +1888,15 @@ function BuildSounds(panel)
     end)
 end
 
-BUILDERS = { General = BuildGeneral, Sounds = BuildSounds, Features = BuildFeatures, Development = BuildDevelopment,
-             Report = BuildReport }
+BUILDERS = { General = BuildGeneral, Sounds = BuildSounds, Defensives = BuildDefensives, RaidFeatures = BuildRaidFeatures,
+             Development = BuildDevelopment, Report = BuildReport }
 local MENU_GROUPS = { Report = "Feedback" }
+local MENU_LABELS = { RaidFeatures = "Raid" }
 
 for _, name in ipairs(CastAheadOptions.TABS) do
     local host
     CastAheadWindow.Register(name, MENU_GROUPS[name] or "Settings",
         function(h) host = h end,
         function() CastAheadOptions.ShowPanel(host, name) end,
-        nil, nil)
+        nil, nil, MENU_LABELS[name])
 end

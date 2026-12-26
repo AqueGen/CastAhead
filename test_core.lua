@@ -32,6 +32,11 @@ function GuideText(items)
     return table.concat(lines, "\n")
 end
 
+function ShowFeaturePages(host)
+    CastAheadOptions.ShowPanel(host, "Defensives")
+    CastAheadOptions.ShowPanel(host, "RaidFeatures")
+end
+
 -- The Sounds page: one rule for all calls and a list of the calls that differ.
 function SoundsPageTest(host, allFrames)
     local savedLib = LibStub
@@ -740,15 +745,15 @@ do
     C_Timer = savedTimer
     check(#delays == 1 and delays[1] > 0, "the notice is shown once, a moment after the world loads")
     print = realPrint
-    check(#lines == 1 and lines[1]:find("CastAhead:|r defensive calls are now off by default. Turn them on in /ca - Features.", 1, true)
+    check(#lines == 1 and lines[1]:find("CastAhead:|r defensive calls are now off by default. Turn them on in /ca - Defensives.", 1, true)
         and CastAheadDB.saveCallsNotice == nil, "the notice prints once and clears")
     do
         local body
         for _, fs in ipairs(noticeFrame and noticeFrame.fontStrings or {}) do
             if type(fs.value) == "string" and fs.value:find("Turn them on", 1, true) then body = fs.value end
         end
-        check(body and body:find("Turn them on in Features.", 1, true) and not body:find("General", 1, true),
-            "the notice sends the user to Features, not General, got " .. tostring(body))
+        check(body and body:find("Turn them on in Defensives.", 1, true) and not body:find("General", 1, true),
+            "the notice sends the user to Defensives, not General, got " .. tostring(body))
     end
     check(shows == 1 and noticeFrame and noticeFrame.shown and CastAheadDB.saveCallsNotice == nil,
         "the update notice shows once and clears the flag")
@@ -759,7 +764,7 @@ do
     local shownTab
     CastAheadUI.ShowTab = function(name) shownTab = name end
     noticeFrame.open.scripts.OnClick()
-    check(shownTab == "Features" and not noticeFrame.shown, "Open settings opens the Features page and hides the notice")
+    check(shownTab == "Defensives" and not noticeFrame.shown, "Open settings opens the Defensives page and hides the notice")
     CastAheadUI.ShowUpdateNotice()
     check(noticeFrame.shown, "the notice shows again on request")
     noticeFrame.close.scripts.OnClick()
@@ -5706,9 +5711,9 @@ do
         onPick = pick
         return realSpecBar(parent, x, y, pick, ...)
     end
-    ok, err = pcall(CastAheadOptions.ShowPanel, host, "Features")
+    ok, err = pcall(ShowFeaturePages, host)
     CastAheadWindow.SpecBar = realSpecBar
-    check(ok, "the Features page builds headless " .. tostring(err))
+    check(ok, "the Defensives and Raid pages build headless " .. tostring(err))
     do
         local store, reads = CastAheadSaves.Store, 0
         local realEdit = store.EditList
@@ -5737,7 +5742,7 @@ do
     end
     check(Labels(1) == "Defensive calls in dungeons | Boss calls from DBM / BigWigs | Raid (experimental)"
         .. " | Defensive calls in raids | Burst windows",
-        "the Features page holds the dungeon section, then the raid section with its switches under the raid switch")
+        "Defensives holds the dungeon switches, Raid its own switches under the raid switch")
     local before, madeBefore = #texts, #made
     do
         local realButton, primaries = CastAheadWindow.Button, {}
@@ -5784,15 +5789,12 @@ do
         end
         CastAheadDB = {}
         CastAheadOptions.Refresh()
-        local realShow, shows = CastAheadOptions.ShowFeatures, 0
-        CastAheadOptions.ShowFeatures = function() shows = shows + 1 end
-        local realTab, tab = CastAheadUI.ShowTab, nil
-        CastAheadUI.ShowTab = function(name) tab = name end
+        local realTab, tabs = CastAheadUI.ShowTab, {}
+        CastAheadUI.ShowTab = function(name) tabs[#tabs + 1] = name end
         for _, b in ipairs(opens) do b.handlers.OnClick(b) end
-        CastAheadOptions.ShowFeatures, CastAheadUI.ShowTab = realShow, realTab
-        check(tab == "Sounds", "the Sound group's Open button shows the Sounds page, got " .. tostring(tab))
-        check(#opens == 3 and shows == 2, "General has two more Open buttons, each shows the Features page, got "
-            .. #opens .. "/" .. shows)
+        CastAheadUI.ShowTab = realTab
+        check(table.concat(tabs, ",") == "Sounds,Defensives,RaidFeatures", "each Open button of General shows its own page, got "
+            .. table.concat(tabs, ","))
     end
     do
         local counts, wrong = {}, {}
@@ -5874,18 +5876,18 @@ do
             "with the raid switch off its two children and both Test buttons are still built")
         if not (raid and raidSaves and bursts and #tests == 2) then return end
         CastAheadDB = {}
-        CastAheadOptions.ShowPanel(host, "Features")
+        ShowFeaturePages(host)
         check(raidSaves.alpha == 0.35 and bursts.alpha == 0.35 and raid.alpha ~= 0.35,
             "with the raid switch off its two children are dimmed, the raid switch is not")
         check(raidSaves.enabled ~= false and bursts.enabled ~= false, "and the dimmed children stay enabled")
         check(tests[1].alpha ~= 0.35 and tests[2].alpha ~= 0.35,
             "both Test buttons stay bright while their sections are off")
         CastAheadDB = { raidMode = true }
-        CastAheadOptions.ShowPanel(host, "Features")
+        ShowFeaturePages(host)
         check(raidSaves.alpha == 1 and bursts.alpha == 1 and tests[2].alpha ~= 0.35,
             "with the raid switch on its section is not dimmed")
         CastAheadDB = { raidSaves = true, burstCalls = true }
-        CastAheadOptions.ShowPanel(host, "Features")
+        ShowFeaturePages(host)
         check(raidSaves.alpha == 0.35 and bursts.alpha == 0.35,
             "children switched on stay dimmed while the raid switch is off")
         CastAheadDB = {}
@@ -6121,7 +6123,7 @@ do
     for _, case in ipairs({ { {}, 0.35, "all off" }, { { saveCalls = true }, 1, "dungeons" },
         { { raidMode = true, raidSaves = true }, 1, "raids" }, { { raidSaves = true }, 0.35, "raids without the raid switch" } }) do
         CastAheadDB = case[1]
-        CastAheadOptions.ShowPanel(host, "Features")
+        ShowFeaturePages(host)
         local boss, raid = Frame("Boss calls from DBM / BigWigs"), Frame("Defensive calls in raids")
         check(boss and boss.shown == true, "Features boss switch is shown, " .. case[3])
         check(not HasOffNote(), "Features has no off note, " .. case[3])
@@ -6207,7 +6209,7 @@ do
             if not (groups[name] and groups[name].stage) then return end
             groups[name].parent.w = 16 + WIDE
         end
-        CastAheadOptions.ShowPanel(host, "Features")
+        ShowFeaturePages(host)
         CastAheadOptions.ShowPanel(host, "General")
 
         local function Off(text) local fs = Text(text) return fs and fs.shown == true end
@@ -6412,7 +6414,7 @@ do
         check(what.h > 400, "What to call out keeps the height its stage needs after a refresh, got " .. tostring(what.h))
         line.GetStringHeight = realHeight
 
-        CastAheadOptions.ShowPanel(host, "Features")
+        ShowFeaturePages(host)
         local defs = groups.Dungeon
         local status
         for _, fs in ipairs(texts) do
@@ -6423,18 +6425,18 @@ do
         if status then status.SetAlpha = function(self, a) self.alpha = a end end
         local early = Canvases(defs, "tick")[1]
         CastAheadDB = { saveCalls = true, saveLeadSeconds = 3 }
-        CastAheadOptions.ShowPanel(host, "Features")
+        ShowFeaturePages(host)
         check(status and status.points and status.points[2] == Text("Boss mods, early warning and buttons also apply to raid defensive calls."),
             "the boss-mod status line sits under the shared-controls note in the control column")
         check(early and early.alpha == 1 and rawget(early.caption, "value") == "warning 3s before",
             "defensive early warning shows its strip")
         CastAheadDB = { saveLeadSeconds = 3 }
-        CastAheadOptions.ShowPanel(host, "Features")
+        ShowFeaturePages(host)
         check(early and early.alpha == 0.35 and status and status.alpha == 0.35,
             "with defensive calls off the strip and the boss-mod line dim")
         check(Off("Off - defensive calls are off"), "the strip says defensive calls are off while its slider is set")
         CastAheadDB = { saveCalls = true }
-        CastAheadOptions.ShowPanel(host, "Features")
+        ShowFeaturePages(host)
         check(Off("Off - no early warning") and not Off("Off - defensive calls are off"),
             "with calls on and the slider at 0 the strip says there is no early warning")
         do
@@ -6447,7 +6449,7 @@ do
             local content = {}
             for _, raid in ipairs({ true, false }) do
                 CastAheadDB = { saveCalls = true, raidMode = raid or nil }
-                CastAheadOptions.ShowPanel(host, "Features")
+                ShowFeaturePages(host)
                 content[raid] = fitted.h
                 check(fitted.h and defs.h == math.max(fitted.h, fitted.need),
                     "the dungeon section is as tall as its content or its stage, raid " .. tostring(raid))
@@ -6593,8 +6595,8 @@ do
     do
         local W = CastAheadWindow
         local function Shown(name) return select(2, W.Page(name)) end
-        check(W.Page("Features") == "Settings" and W.Page("Defensives") == nil,
-            "Features sits in the Settings group and there is no Defensives page")
+        check(W.Page("Defensives") == "Settings" and W.Page("RaidFeatures") == "Settings" and W.Page("Features") == nil,
+            "Defensives and Raid sit in the Settings group and there is no Features page")
         check(W.Page("RaidGuide") == "Raid" and W.Page("RaidSaves") == nil and W.Page("Saves") == nil, "each group has one Guide and no Saves page")
         check(W.Page("Bursts") == nil and W.Page("RaidDefensives") == nil, "there is no Bursts or Raid Defensives page")
         local hasExperimental
@@ -6604,15 +6606,15 @@ do
         check(not hasExperimental, "there is no Experimental group")
         CastAheadDB.saveCalls, CastAheadDB.burstCalls, CastAheadDB.raidSaves = nil, nil, nil
         CastAheadUI.RefreshTabs()
-        check(Shown("Features") == true, "Features is shown while every feature is off")
+        check(Shown("Defensives") and Shown("RaidFeatures"), "both are shown while every feature is off")
         check(Shown("RaidGuide") == false, "the Raid group is hidden while its features are off")
         check(Shown("Guide") == true, "the dungeon Guide stays shown with dungeon calls off")
         CastAheadDB.saveCalls = true
         CastAheadUI.RefreshTabs()
-        CastAheadUI.ShowTab("Features")
+        CastAheadUI.ShowTab("Defensives")
         CastAheadDB.saveCalls = nil
         CastAheadUI.RefreshTabs()
-        check(CastAheadWindow.Current() == "Features", "calls switched off while Features is open keep Features")
+        check(CastAheadWindow.Current() == "Defensives", "calls switched off while Defensives is open keep it open")
         CastAheadDB.raidMode, CastAheadDB.raidSaves, CastAheadDB.burstCalls = nil, true, true
         CastAheadUI.RefreshTabs()
         check(Shown("RaidGuide") == false,
@@ -6651,13 +6653,14 @@ do
         end
         CastAheadDB.raidMode = true
         CastAheadUI.RefreshTabs()
-        CastAheadDB.window.page = "Defensives"
+        CastAheadDB.window.page = "Features"
         CastAhead_Toggle()
-        check(CastAheadWindow.Current() == "Features", "a page saved as Defensives by an older version opens Features")
+        check(CastAheadWindow.Current() == "Defensives" and CastAheadDB.window.page == "Defensives",
+            "a page saved as Features by an older version opens Defensives")
         CastAhead_Toggle()
         CastAheadUI.ShowTab("Sounds")
-        CastAheadOptions.ShowFeatures()
-        check(f:IsShown() and CastAheadWindow.Current() == "Features", "ShowFeatures opens the Features page")
+        CastAheadUI.ShowTab("Features")
+        check(f:IsShown() and CastAheadWindow.Current() == "Defensives", "the old name Features opens Defensives")
         f:Hide()
         CastAheadDB.raidMode, CastAheadDB.burstCalls = nil, nil
         CastAheadUI.RefreshTabs()
@@ -7368,7 +7371,7 @@ do
             f.SetValue, f.GetHeight, f.GetWidth = function() end, function() return 0 end, function() return 600 end
             return f
         end
-        local built, err = pcall(CastAheadOptions.ShowPanel, CreateFrame("Frame"), "Features")
+        local built, err = pcall(ShowFeaturePages, CreateFrame("Frame"))
         CreateFrame = savedCreate
         local found = {}
         for i = mark + 1, #allFrames do
@@ -7377,7 +7380,7 @@ do
         end
         check(built and found["Raid (experimental)"] and found["Defensive calls in raids"] and found["Burst windows"]
             and not found["Defensive calls in dungeons"],
-            "without the saves module Features still builds the raid section " .. tostring(err))
+            "without the saves module the Raid page still builds and Defensives only says to restart " .. tostring(err))
         CastAheadSaves, MinimalSliderWithSteppersMixin = savedSaves, savedSlider
         -- Later cases count shown frames and run every refresher: hide the stub page and reload a fresh module.
         for i = mark + 1, #allFrames do allFrames[i].shown = false end
@@ -7409,8 +7412,8 @@ do
         GameTooltip = savedTip
         check(okBox and okHover and lines == 0, "a switch without a tip adds no tooltip body")
     end
-    check(ok and table.concat(CastAheadOptions.TABS, ",") == "General,Sounds,Features,Development,Report",
-        "the settings pages are General, Sounds, Features and Development, Report comes last")
+    check(ok and table.concat(CastAheadOptions.TABS, ",") == "General,Sounds,Defensives,RaidFeatures,Development,Report",
+        "the settings pages are General, Sounds, Defensives, Raid and Development, Report comes last")
     local savedMeta, savedBuild, savedLocale, savedInfo, savedDB = C_AddOns, GetBuildInfo, GetLocale, GetSpecializationInfoByID, CastAheadDB
     local savedSpec, savedSpecInfo = GetSpecialization, GetSpecializationInfo
     GetSpecialization, GetSpecializationInfo = function() return 1 end, function() return 577 end

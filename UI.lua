@@ -50,7 +50,6 @@ end
 function CastAheadUI.RefreshTabs()
     CastAheadWindow.SetMenuShown("Development", CastAheadConfig.Dev())
     local raid = CastAheadConfig.Get("raidMode") == true
-    CastAheadWindow.SetMenuShown("Features", true)
     CastAheadWindow.SetMenuShown("RaidGuide", raid)
 end
 
