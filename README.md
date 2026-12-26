@@ -51,7 +51,7 @@ A menu on the left: **Settings** (General, Sounds, Features), **Dungeon** (Guide
 
 Off by default: "Defensive calls in dungeons" on the Features page. CastAhead says "defensive" and shows up to three icons of the buttons you can press right now. The calls come from trash casts, from dangerous debuffs landing on you (sound only), and from boss abilities in DBM or BigWigs timers.
 
-A hit gets a call when the whole episode (the hit plus its damage over time, pulses and stacks) would take you below zero at +20 without a defensive, and top players at +20 press one for it. Calls are judged at +20 whatever key you run. Tanks get calls for tank busters only. A cast aimed at one player says "targeted" instead, because the game does not tell addons whom it is aimed at.
+A hit gets a call when the whole episode (the hit plus its damage over time, pulses and stacks) would take you below zero at +20 without a defensive, and top players at +20 press one for it. Calls are judged at +20 whatever key you run. Tanks get calls for tank busters only. A cast aimed at one player says "targeted" instead, because the game does not tell addons whom it is aimed at; when the call also has a defensive, a second line shows it only if the cast is aimed at you. From game version 12.2 that line also shows for casts on other players, and the name on it tells you whose it is.
 
 Each spec ships one ordered list of personal defensives; the top ready button is the one shown. The Features page edits the list (add a spell or item by id, name or link), sets the defensive early warning (0 to 10 s, off by default) and switches the DBM / BigWigs boss calls. Boss coverage is partial: a boss ability gets a call only while a boss mod runs a timer for it.
 

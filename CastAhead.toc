@@ -1,4 +1,4 @@
-## Interface: 120100, 120105, 120107
+## Interface: 120100, 120105, 120107, 120200
 ## Title: CastAhead
 ## Notes: Predicts trash casts in Mythic+ and tells you what to do about them.
 ## Author: AqueGen

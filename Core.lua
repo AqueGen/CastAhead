@@ -2690,6 +2690,14 @@ function CastAheadCore.BuildCenterBlock(parent, strata)
         -- left edge, so the pair stays centred whatever the words' length.
         line.text:SetPoint("CENTER", line, "CENTER", 25, 0)
         line.icon:SetPoint("RIGHT", line.text, "LEFT", -10, 0)
+        line.target = line:CreateFontString(nil, "OVERLAY")
+        line.target:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 20, "OUTLINE")
+        line.target:SetPoint("LEFT", line.text, "RIGHT", 8, 0)
+        line.target:SetWidth(150)
+        line.target:SetJustifyH("LEFT")
+        line.target:SetWordWrap(false)
+        line.target:SetShadowColor(0, 0, 0, 1)
+        line.target:SetShadowOffset(2, -2)
         line.extra = {}
         for k = 1, 2 do
             local x = line:CreateTexture(nil, "ARTWORK")
@@ -2757,6 +2765,7 @@ function CastAheadCore.ApplyCenterTextScale(f)
         f._textScale = textScale
         for i = 1, #f.lines do
             f.lines[i].text:SetFont(FONT, math.max(10, math.floor(28 * textScale + 0.5)), "OUTLINE")
+            f.lines[i].target:SetFont(FONT, math.max(10, math.floor(20 * textScale + 0.5)), "OUTLINE")
         end
     end
 end
@@ -2806,6 +2815,8 @@ local function ToggleMoveCenter(quiet)
         for k = 1, 2 do line.extra[k]:Hide() end
         line.text:SetText("Tank buster  4.0")
         line.text:SetTextColor(1, 0.45, 0.10)
+        line.target:SetText("")
+        line:SetAlpha(1)
         line:Show()
         for i = 2, CENTER_LINES do f.lines[i]:Hide() end
         f.grip:Show()
@@ -2832,8 +2843,10 @@ local function CenterPick(now)
                                                   icons = CastAheadSaves and CastAheadSaves.Icons(advice, c.candidates) or nil }
                 local save = advice == CastAheadMatch.ADVICE.TARGET and CastAheadSaves and c.candidates[1]
                     and CastAheadMatch.SaveAdvice(c.candidates[1])
-                if save then
-                    centerPicks[#centerPicks + 1] = { endAt = c.endAt, advice = save, row = c.row,
+                local named = state.spellTarget == true
+                if save and (named or not CastAheadCore.NamesTarget()) then
+                    centerPicks[#centerPicks].twin = true
+                    centerPicks[#centerPicks + 1] = { endAt = c.endAt, advice = save, row = c.row, named = named,
                                                       icons = CastAheadSaves.Icons(save, c.candidates[1].spell), onlyIfTarget = unit }
                 end
             else
@@ -2866,7 +2879,38 @@ local function CenterPick(now)
         for _, pick in ipairs(CastAheadBurst.Pending(now)) do centerPicks[#centerPicks + 1] = pick end
     end
     table.sort(centerPicks, function(a, b) return a.endAt < b.endAt end)
+    if CastAheadCore.NamesTarget() then CastAheadCore.FitCenterPicks(centerPicks) end
     return centerPicks
+end
+
+function CastAheadCore.NamesTarget()
+    return GetBuildInfo ~= nil and (tonumber((select(4, GetBuildInfo()))) or 0) >= 120200
+end
+
+-- A named line also shows when the cast is aimed at somebody else, so it never
+-- costs another call its place: its "targeted" twin goes first, then the line.
+function CastAheadCore.FitCenterPicks(picks)
+    for _, field in ipairs({ "twin", "onlyIfTarget" }) do
+        for i = #picks, 1, -1 do
+            if #picks <= CENTER_LINES then return end
+            if picks[i][field] then table.remove(picks, i) end
+        end
+    end
+end
+
+-- Whether the line may show. The client says who a cast is aimed at only as a
+-- Secret: 12.1 can hide the line by it, 12.2 refuses that and can only print the name.
+function CastAheadCore.PaintTarget(line, pick)
+    if not CastAheadCore.NamesTarget() then
+        local ok, mine = pcall(PlayerIsSpellTarget, pick.onlyIfTarget)
+        if not (ok and line.SetAlphaFromBoolean) then return false end
+        if pcall(line.SetAlphaFromBoolean, line, mine, 1, 0) then return true end
+        line:SetAlpha(1)
+    end
+    if not pick.named then return false end
+    local ok, name = pcall(UnitSpellTargetName, pick.onlyIfTarget)
+    if not ok or (not IsSecret(name) and name == nil) then return false end
+    return (pcall(line.target.SetFormattedText, line.target, "on %s", name))
 end
 
 -- Lines are hidden one by one as well as the block: a stale line must not
@@ -2898,16 +2942,9 @@ local function PaintCenter(f, picks, now)
             local say = pick.advice.say
             line.text:SetFormattedText("%s  %.1f", say:sub(1, 1):upper() .. say:sub(2), pick.endAt - now)
             line.text:SetTextColor(pick.advice.r, pick.advice.g, pick.advice.b)
-            local ok, mine
-            if pick.onlyIfTarget and PlayerIsSpellTarget and line.SetAlphaFromBoolean then
-                ok, mine = pcall(PlayerIsSpellTarget, pick.onlyIfTarget)
-            end
-            if ok then
-                line:SetAlphaFromBoolean(mine, 1, 0)
-            else
-                line:SetAlpha(pick.onlyIfTarget and 0 or 1)
-            end
-            line:Show()
+            line.target:SetText("")
+            line:SetAlpha(1)
+            line:SetShown(not pick.onlyIfTarget or CastAheadCore.PaintTarget(line, pick))
         else
             line:Hide()
         end

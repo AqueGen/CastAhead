@@ -200,9 +200,15 @@ CreateFrame = function(kind, _, parent)
         table.insert(f.fontStrings, fs)
         -- Record into separate fields: Core assigns the font strings to
         -- bar.text / bar.time, so writing there would overwrite them.
-        fs.SetText = function(self, text) f.labelValue, self.value = text, text end
+        fs.SetText = function(self, text)
+            self.value = text
+            if self ~= rawget(f, "target") then f.labelValue = text end
+        end
         fs.GetText = function(self) return self.value end
-        fs.SetFormattedText = function(_, fmt, ...) f.timeValue = string.format(fmt, ...) end
+        fs.SetFormattedText = function(self, fmt, ...)
+            if self == rawget(f, "target") then self.value = string.format(fmt, ...) return end
+            f.timeValue = string.format(fmt, ...)
+        end
         -- The layout steps the icons sideways by the width of the advice under
         -- them, so a stub that answers with a table (the catch-all below) turns
         -- into an arithmetic error rather than a wrong number.
@@ -3651,6 +3657,87 @@ do
     check(targetedLine and rawget(targetedLine, "alphaBool") == nil, "a targeted cast shows targeted in the centre, always visible")
     check(saveLine and rawget(saveLine, "alphaBool") == "secret:" .. unit and saveLine.alphaYes == 1 and saveLine.alphaNo == 0,
         "its save line is drawn only when the game says the cast is on the player")
+    do
+        local savedBuild, savedSecret, savedName = GetBuildInfo, issecretvalue, UnitSpellTargetName
+        local savedShown, gates, throws, name = UnitShouldDisplaySpellTargetName, 0, false, "Thrall"
+        issecretvalue = function(v) return v == "Thrall" end
+        UnitSpellTargetName = function()
+            if throws then error("refused") end
+            return name
+        end
+        UnitShouldDisplaySpellTargetName = function() return true end
+        local function Gate(refuse)
+            for _, f in ipairs(allFrames) do
+                f.SetAlpha = function(self, a) self.alphaPlain = a end
+                f.SetAlphaFromBoolean = function(self)
+                    gates = gates + 1
+                    if refuse then error("Secret value does not have an allowed capability") end
+                    self.alphaPlain = 0
+                end
+            end
+        end
+        local function Line(word)
+            for _, f in ipairs(allFrames) do
+                if f.shown and type(f.icon) == "table" and not IsBar(f) and f.timeValue and f.timeValue:match("^" .. word) then return f end
+            end
+        end
+        local function Recast(shown)
+            fire("UNIT_SPELLCAST_STOP", unit)
+            UnitShouldDisplaySpellTargetName = function() return shown end
+            fire("UNIT_SPELLCAST_START", unit)
+            advance(0.1)
+        end
+
+        Gate(true)
+        Recast(true)
+        local line = Line("Defensive")
+        check(gates > 0 and line and line.alphaPlain == 1 and line.target.value == "on Thrall",
+            "a refused hide falls back to the name, got " .. tostring(line and line.target.value))
+        check(Line("Targeted") ~= nil, "a refused hide leaves the other lines on screen")
+        Recast(false)
+        check(Line("Defensive") == nil, "refused with no name to show: no line")
+
+        GetBuildInfo = function() return "12.2.0", "71601", "", 120200 end
+        Gate(false)
+        gates = 0
+        Recast(true)
+        line = Line("Defensive")
+        check(line and line.target.value == "on Thrall" and line.alphaPlain == 1, "12.2 names the target on the defensive line")
+        check(gates == 0, "12.2 never tries to hide the line, got " .. gates)
+        check(Line("Targeted").target.value == "", "the targeted line carries no name")
+        throws = true
+        advance(0.1)
+        check(Line("Defensive") == nil and Line("Targeted") ~= nil, "an error in the name drops only its line")
+        throws, name = false, nil
+        advance(0.1)
+        check(Line("Defensive") == nil, "no name at all, no line")
+        name = "Thrall"
+        advance(0.1)
+        check(Line("Defensive") ~= nil, "the line is back with the name")
+        Recast(false)
+        check(Line("Defensive") == nil, "12.2: no display flag at cast start, no line")
+        Recast(nil)
+        check(Line("Defensive") == nil, "12.2: an unknown display flag gives no line")
+        for _, f in ipairs(allFrames) do
+            if type(f.icon) == "table" and not IsBar(f) then check(not f.shown or f.target.value == "", "a reused line keeps no old name") end
+        end
+
+        local function Fit(...)
+            local picks, left = { ... }, {}
+            CastAheadCore.FitCenterPicks(picks)
+            for i, pick in ipairs(picks) do left[i] = pick.id end
+            return table.concat(left, " ")
+        end
+        local t1, d1 = { id = "t1", twin = true }, { id = "d1", onlyIfTarget = "a" }
+        local t2, d2 = { id = "t2", twin = true }, { id = "d2", onlyIfTarget = "b" }
+        local kick, stun, aoe = { id = "kick" }, { id = "stun" }, { id = "aoe" }
+        check(Fit(t1, d1, kick) == "t1 d1 kick", "three calls fit as they are")
+        check(Fit(t1, d1, t2, d2, kick) == "d1 d2 kick", "the targeted twins go first, got " .. Fit(t1, d1, t2, d2, kick))
+        check(Fit(t1, d1, kick, stun, aoe) == "kick stun aoe", "a named line never costs a kick or a stun its place")
+        GetBuildInfo, issecretvalue, UnitSpellTargetName = savedBuild, savedSecret, savedName
+        UnitShouldDisplaySpellTargetName = savedShown
+        for _, f in ipairs(allFrames) do f.SetAlpha, f.SetAlphaFromBoolean = nil, nil end
+    end
     advance(2.0)
     fire("UNIT_SPELLCAST_STOP", unit)
     reset()
