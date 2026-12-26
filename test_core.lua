@@ -283,7 +283,11 @@ CreateFrame = function(kind, _, parent)
     elseif kind == "Button" then
         f.SetText = function(self, text) rawset(self, "buttonText", text) end
     end
-    f.CreateTexture = StubRegion
+    f.CreateTexture = function()
+        local r = StubRegion()
+        r.shown = true
+        return r
+    end
     f.CreateFontString = function()
         local fs = StubRegion()
         f.fontStrings = f.fontStrings or {}

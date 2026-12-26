@@ -593,6 +593,7 @@ local function CreateHeader(parent, index, column)
         local line = button:CreateTexture(nil, "OVERLAY")
         line:SetPoint("TOP", button.text, "RIGHT", 8, 2 - i)
         line:SetColorTexture(1, 0.82, 0)
+        line:Hide()
         button.arrow[i + 1] = line
     end
 
