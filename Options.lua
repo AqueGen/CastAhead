@@ -72,7 +72,7 @@ local function BuildSlider(panel, spec)
     slider:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 6, -8)
     for point, text in pairs({ LEFT = spec.low or tostring(spec.min), RIGHT = spec.high or tostring(spec.max) }) do
         local edge = slider:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        edge:SetPoint("TOP", slider.track, "BOTTOM" .. point, 0, -6)
+        edge:SetPoint("TOP", slider.track, "BOTTOM" .. point, 0, -11)
         edge:SetTextColor(unpack(T.muted))
         edge:SetText(text)
     end
@@ -434,6 +434,8 @@ local function WarningStrip(read, on, blocked)
         end,
         paint = function(canvas, isOn)
             local value = math.min(read(), STRIP_SCALE)
+            canvas.line:SetShown(value > 0)
+            canvas.cast:SetShown(value > 0)
             canvas.line:SetColorTexture(unpack(T.muted))
             if isOn then
                 canvas.cast:SetColorTexture(1, 0.2, 0.2)
@@ -446,8 +448,9 @@ local function WarningStrip(read, on, blocked)
             canvas.tick:SetPoint("TOP", canvas, "TOPLEFT", STRIP_W * (1 - value / STRIP_SCALE), -3)
             canvas.tick:SetShown(value > 0)
             canvas.caption:SetText(value > 0 and string.format("warning %ds before", value) or "")
-            canvas:SetSize(STRIP_W, 34)
-            return STRIP_W, 34
+            local h = value > 0 and 34 or 1
+            canvas:SetSize(STRIP_W, h)
+            return STRIP_W, h
         end,
         on = function() return read() > 0 and (not on or on()) end,
         off = function()
@@ -1015,7 +1018,7 @@ local function EntryLabel(e)
     return IconLabel(icon, name)
 end
 
-local LIST_MIN_ROWS, LIST_ROW_H = 4, 20
+local LIST_MIN_ROWS, LIST_ROW_H, LIST_X = 4, 20, 16
 local LIST_TOP = -48
 local LIST_FOOT = 92
 
@@ -1065,8 +1068,9 @@ local function BuildButtonList(panel, store, key, title, emptyText)
         text:SetWidth(COL_W - 98)
         text:SetJustifyH("LEFT")
         text:SetWordWrap(false)
-        local remove = CastAheadWindow.Button(group, "X", 20)
-        remove:SetPoint("TOPRIGHT", group, "TOPLEFT", COL_W - 8, y)
+        local remove = CastAheadWindow.Button(group, "X", LIST_X)
+        remove:SetHeight(LIST_X)
+        remove:SetPoint("TOPRIGHT", group, "TOPLEFT", COL_W - 11, y - (LIST_ROW_H - LIST_X) / 2)
         remove:SetScript("OnClick", function() Remove(i) end)
         local function Arrow(dir, x, step, tip)
             local b = CreateFrame("Button", nil, group)
@@ -1223,7 +1227,8 @@ local function Caveat(parent, text, kind)
 end
 
 -- A Test button at the right end of a feature's row shows that feature alone.
-local function TestButton(panel, switch, indent, tip, run)
+-- `on()` is the switch that the sample itself needs.
+local function TestButton(panel, switch, indent, tip, on, run)
     local button = CastAheadWindow.Button(panel, "Test", 44)
     Column(panel, function(w) button:SetPoint("LEFT", switch, "LEFT", w - 10 - indent - 52, 0) end)
     button:SetScript("OnClick", function()
@@ -1232,10 +1237,17 @@ local function TestButton(panel, switch, indent, tip, run)
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Test", 1, 1, 1)
-        GameTooltip:AddLine(tip, nil, nil, nil, true)
+        GameTooltip:AddLine(on() and tip or "Switch it on first.", nil, nil, nil, true)
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", GameTooltip_Hide)
+    button:SetMotionScriptsWhileDisabled(true)
+    local function Paint()
+        button:SetEnabled(on())
+        button:SetAlpha(on() and 1 or OFF_ALPHA)
+    end
+    table.insert(refreshers, Paint)
+    Paint()
     return button
 end
 
@@ -1272,7 +1284,7 @@ function BuildRaidFeatures(panel)
         return lead > 0 and string.format("burst soon %ds before", lead) or nil
     end))
     TestButton(panel, bursts, 16, "A sample \"burst soon\", then \"burst now\" with its countdown.",
-        function() return CastAheadCore.FeatureTest("burst") end)
+        CastAheadConfig.BurstCalls, function() return CastAheadCore.FeatureTest("burst") end)
     local function Paint()
         local alpha = SwitchOn("raidMode") and 1 or OFF_ALPHA
         for _, w in ipairs({ raidSaves, bursts, burstSoon, soonLabel, savesLine, burstLine }) do w:SetAlpha(alpha) end
@@ -1318,7 +1330,7 @@ function BuildDefensives(panel)
     local stage = BuildStage(panel, group)
     stage.Picture(calls, SmallCenterPicture("DEFENSIVE", CastAheadConfig.DungeonSaves, "Off - no defensive calls"))
     TestButton(panel, calls, 0, "One sample defensive call with your buttons, in the centre and out loud.",
-        function() return CastAheadCore.FeatureTest("defensive") end)
+        CastAheadConfig.SaveCalls, function() return CastAheadCore.FeatureTest("defensive") end)
     local bossLine = Note(panel, boss, "Adds calls for boss abilities DBM or BigWigs announce.")
     local sharedLine = Note(panel, bossLine, "Boss mods, early warning and buttons also apply to raid defensive calls.")
     local status = Note(panel, sharedLine, "")
@@ -1341,7 +1353,7 @@ function BuildDefensives(panel)
     local store = CastAheadSaves.Store
     local list = BuildButtonList(panel, store, "def", "Defensive", "Empty - no defensive call")
     CastAheadWindow.SpecBar(list, 0, -SPEC_BAR_PAD, Refresh, function()
-        return (panel:GetRight() or 0) - (list:GetLeft() or 0)
+        return (panel:GetRight() or 0) - COL_X - (list:GetLeft() or 0)
     end)
     panel:HookScript("OnSizeChanged", CastAheadWindow.PaintSpecBars)
     list.flowPad = SPEC_BAR_PAD

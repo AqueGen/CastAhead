@@ -5781,13 +5781,20 @@ do
     local host = CreateFrame("Frame")
     local ok, err
     local realSpecBar, onPick = CastAheadWindow.SpecBar, nil
-    CastAheadWindow.SpecBar = function(parent, x, y, pick, ...)
-        onPick = pick
-        return realSpecBar(parent, x, y, pick, ...)
+    CastAheadWindow.SpecBar = function(parent, x, y, pick, room, ...)
+        onPick, host.specRoom, host.specList = pick, room, parent
+        return realSpecBar(parent, x, y, pick, room, ...)
     end
     ok, err = pcall(ShowFeaturePages, host)
     CastAheadWindow.SpecBar = realSpecBar
     check(ok, "the Defensives and Raid pages build headless " .. tostring(err))
+    if rawget(host, "specRoom") then
+        local specRoom, specList = host.specRoom, host.specList
+        local page, savedRight, savedLeft = specList.parent, rawget(specList.parent, "GetRight"), rawget(specList, "GetLeft")
+        page.GetRight, specList.GetLeft = function() return 600 end, function() return 108 end
+        check(specRoom() == 600 - 8 - 108, "the class and spec row ends where the cards end, got " .. tostring(specRoom()))
+        page.GetRight, specList.GetLeft = savedRight, savedLeft
+    end
     do
         local store, reads = CastAheadSaves.Store, 0
         local realEdit = store.EditList
@@ -5954,8 +5961,12 @@ do
         check(raidSaves.alpha == 0.35 and bursts.alpha == 0.35 and raid.alpha ~= 0.35,
             "with the raid switch off its two children are dimmed, the raid switch is not")
         check(raidSaves.enabled ~= false and bursts.enabled ~= false, "and the dimmed children stay enabled")
-        check(tests[1].alpha ~= 0.35 and tests[2].alpha ~= 0.35,
-            "both Test buttons stay bright while their sections are off")
+        check(tests[1].enabled == false and tests[2].enabled == false and tests[1].alpha == 0.35 and tests[2].alpha == 0.35,
+            "a Test button with nothing to play is off and dimmed")
+        CastAheadDB = { saveCalls = true, raidMode = true, burstCalls = true }
+        ShowFeaturePages(host)
+        check(tests[1].enabled and tests[2].enabled and tests[1].alpha == 1 and tests[2].alpha == 1,
+            "both Test buttons come back with their switches")
         CastAheadDB = { raidMode = true }
         ShowFeaturePages(host)
         for _, fs in ipairs(texts) do
@@ -5964,7 +5975,7 @@ do
                 check(fs.width == raid.points[2].parent.columnW - 36, "an indented note ends inside its box, got " .. tostring(fs.width))
             end
         end
-        check(raidSaves.alpha == 1 and bursts.alpha == 1 and tests[2].alpha ~= 0.35,
+        check(raidSaves.alpha == 1 and bursts.alpha == 1,
             "with the raid switch on its section is not dimmed")
         CastAheadDB = { raidSaves = true, burstCalls = true }
         ShowFeaturePages(host)
@@ -6415,10 +6426,11 @@ do
         local lead = Canvases(groups["What to call out"], "tick")[1]
         if lead then lead.tick.SetPoint = function(self, _, _, _, x) self.x = x end end
         CastAheadOptions.Refresh()
-        check(lead and lead.alpha == 0.35 and Off("Off - no early warning"), "early warning at 0 dims its strip and says so")
+        check(lead and Off("Off - no early warning") and lead.line.shown == false and lead.cast.shown == false,
+            "early warning at 0 draws no strip and says so")
         CastAheadDB.leadSeconds = 5
         CastAheadOptions.Refresh()
-        check(lead and lead.alpha == 1 and rawget(lead.caption, "value") == "warning 5s before"
+        check(lead and lead.alpha == 1 and lead.line.shown and lead.cast.shown and rawget(lead.caption, "value") == "warning 5s before"
             and lead.tick.x and lead.tick.x > 106 and lead.tick.x < 107,
             "early warning at 5 puts the tick 5s of 15 before the cast, got " .. tostring(lead and lead.tick.x))
         CastAheadDB = {}
@@ -6632,6 +6644,29 @@ do
     CastAheadUI.ShowTab("Casts")
     local f = CastAheadWindow.Frame()
     check(f and f.w == CastAheadWindow.MIN_W and f.h == CastAheadWindow.MIN_H, "a saved size below the minimum opens at the minimum")
+    ;(function()
+        local sorted, header, widths, savedHint = 0, nil, {}, CastAheadWindow.SideHint
+        CastAheadWindow.SideHint = function() end
+        local function Look()
+            sorted = 0
+            for _, frame in ipairs(made) do
+                local arrow = rawget(frame, "arrow")
+                if arrow and arrow[1].shown then sorted, header = sorted + 1, frame end
+            end
+        end
+        for _, frame in ipairs(made) do frame.IsVisible = function() return true end end
+        CastAheadUI.ShowTab("Casts")
+        Look()
+        check(sorted == 1, "one column heading carries the sort arrow, got " .. sorted)
+        if not header then return end
+        for i, line in ipairs(header.arrow) do line.SetSize = function(_, w) widths[i] = w end end
+        header.handlers.OnClick(header)
+        check(table.concat(widths, ",") == "1,3,5,7", "a second sort turns the arrow up, got " .. table.concat(widths, ","))
+        header.handlers.OnClick(header)
+        check(table.concat(widths, ",") == "7,5,3,1", "and back down, got " .. table.concat(widths, ","))
+        for _, frame in ipairs(made) do frame.IsVisible = nil end
+        CastAheadWindow.SideHint = savedHint
+    end)()
     do
         local GripSize = CastAheadWindow.GripSize
         local w, h = GripSize(600, 420, 100, 50, 460, 420, 1500, 900)
@@ -6985,6 +7020,12 @@ do
                 "in a small window the time and the note stand under the hit, inside the page, got " .. tostring(at.when[1]) .. " " .. tostring(wide.when))
             check(timed.when.value == "About 12s after the pull" and heading == false, "the time reads as a sentence and has no column heading")
             check(at.health[1] + wide.health == 420, "the whole table fits the page")
+            local buttons, iconY = timed.item.buttons, nil
+            timed.item.buttons = { { icon = 1, available = true, id = 1 } }
+            timed.iconHits[1].SetPoint = function(_, _, _, _, _, y) iconY = y end
+            At(424)
+            check(iconY - 18 - at.when[2] >= 4, "the time keeps clear of the button icons, gap " .. tostring(iconY - 18 - at.when[2]))
+            timed.item.buttons, timed.iconHits[1].SetPoint = buttons, nil
             At(1000)
             check(at.when[2] == -5 and at.when[1] > 15 and heading == true, "in a wide window the time is a column again")
             page.GetWidth = savedWidth

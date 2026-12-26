@@ -17,7 +17,7 @@ Colors, borders, buttons, lists, sliders and scroll bars come from the LibVelvet
 ## Settings pages
 
 - A group is one question ("What to call out", "Nameplate icons"). The switch stands first, its grey note under it, a live picture of the result beside it when the window is wide enough. The picture is drawn by the code that draws the real thing.
-- A switch that turns a feature on is the title of its group. While it is off the rest is dimmed and still editable, so a player can prepare it.
+- A switch that turns a feature on is the title of its group. While it is off the rest is dimmed and still editable, so a player can prepare it. Its Test button is disabled then, because the sample needs the switch. A Test button that plays while its switch is off, such as Sound on General, stays bright.
 - A setting has one home. Another page may show its state in one line with a button that names the page ("Open Sounds"), never a second control.
 - Limits and "Experimental" notes stand at the bottom of their page.
 - Sounds is one rule and its exceptions. Only calls that differ have a row. A sound that is gone says what plays instead.

@@ -158,8 +158,8 @@ local COLUMNS = {
     { key = "level", dev = true, header = "Lvl", width = 28, justify = "RIGHT",
       text = function(e) return e.level and tostring(e.level) or "-" end,
       sort = function(e) return e.level or 0 end },
-    { key = "cast", header = "Cast", width = 46, justify = "RIGHT",
-      text = function(e) return string.format("%.1fs%s", e.cast, e.channel and " ch" or "") end,
+    { key = "cast", header = "Cast", width = 72, justify = "RIGHT",
+      text = function(e) return string.format("%.1fs%s", e.cast, e.channel and " channel" or "") end,
       sort = function(e) return e.cast end },
     { key = "cd", header = "Cooldown", width = 84, justify = "RIGHT",
       text = function(e) return (FormatRotation(e)) end,
@@ -296,7 +296,7 @@ local HEADER_TIPS = {
     level = { "Mob level",
         "One of the few things a hostile nameplate still reveals, so it is used to tell apart casts that look identical." },
     cast = { "Cast time",
-        "How long the cast bar runs. |cffffd100ch|r marks a channel." },
+        "How long the cast bar or the channel runs." },
     cd = { "Rotation",
         "Seconds from one start of this cast to the next. Several numbers are a repeating cycle, used in order." },
     first = { "Opener",
@@ -586,8 +586,15 @@ local function CreateHeader(parent, index, column)
         bg:SetColorTexture(1, 1, 1, 0.07)
     end
     button.text = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    button.text:SetAllPoints()
-    button.text:SetJustifyH("CENTER")
+    button.text:SetPoint("CENTER")
+    -- The same triangle as on the drop-downs, four lines tall.
+    button.arrow = {}
+    for i = 0, 3 do
+        local line = button:CreateTexture(nil, "OVERLAY")
+        line:SetPoint("TOP", button.text, "RIGHT", 8, 2 - i)
+        line:SetColorTexture(1, 0.82, 0)
+        button.arrow[i + 1] = line
+    end
 
     local tip = HEADER_TIPS[column.key]
     if tip then
@@ -816,11 +823,11 @@ function Refresh()
     for i = 1, #headers do
         local column = tableColumns[i]
         if column.header then
-            local arrow = ""
-            if sortKey == column.key then
-                arrow = sortDescending and " |cffffd100v|r" or " |cffffd100^|r"
+            headers[i].text:SetText("|cffaaaaaa" .. column.header .. "|r")
+            for j, line in ipairs(headers[i].arrow) do
+                line:SetSize(sortDescending and 9 - 2 * j or 2 * j - 1, 1)
+                line:SetShown(sortKey == column.key)
             end
-            headers[i].text:SetText("|cffaaaaaa" .. column.header .. "|r" .. arrow)
         end
     end
 
@@ -904,13 +911,10 @@ function Refresh()
     for i = 1, #list do
         if Starred(list[i]) then starred = starred + 1 end
     end
-    local dungeons = 0
-    for _ in pairs(CastAheadData) do dungeons = dungeons + 1 end
-    local summary = string.format("%d of %d casts listed, %d important | %d dungeons in the database",
-        #list, total, starred, dungeons)
+    local summary = string.format("%d of %d casts listed, %d important", #list, total, starred)
     -- Both outputs off looks exactly like a broken addon, so say it plainly.
     if not CastAheadConfig.Enabled("nameplates") and not CastAheadConfig.Enabled("timeline") then
-        summary = "|cffff3333Both outputs are off - nothing will be shown in combat|r"
+        summary = "|cffff3333Both outputs are off - nothing shows in combat|r"
     end
     CastAheadWindow.SetFooter(summary)
     -- A table cut for the panel has nothing to scroll sideways to.
@@ -949,7 +953,7 @@ local function Build(page)
     listButton:SetScript("OnLeave", GameTooltip_Hide)
     local hint = host:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     CastAheadWindow.Pin(host, hint, "LEFT", listButton, "RIGHT", 12, 0)
-    hint:SetText("Click a cast to change its settings")
+    hint:SetText("Click a cast to edit it")
     CastAheadUI.RefreshTest()
 
     sideScroll, tableFrame = CastAheadWindow.SideScroll(host, TABLE_TOP)

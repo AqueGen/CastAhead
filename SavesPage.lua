@@ -113,7 +113,7 @@ local function PaintRow(row, item, width, columns)
     end
     row.rule:SetShown(hit)
     row:SetAlpha(item.off and 0.45 or 1)
-    local tall = TEXT_H
+    local tall = #buttons > 0 and ICON or TEXT_H
     row.name:SetWordWrap(columns.when == nil)
     tall = math.max(tall, Place(row, row.name, name, 0, PAD, hit and columns.hit[2] or width))
     tall = math.max(tall, Place(row, row.say, hit and say or nil, columns.press[1], PAD, #buttons == 0 and PRESS_W or SAY_W))
