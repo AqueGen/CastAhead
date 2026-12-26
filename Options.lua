@@ -37,6 +37,7 @@ end
 
 -- Shown groups stack in one column; a hidden one leaves no gap.
 function CastAheadOptions.RelayoutGroups(panel)
+    CastAheadWindow.Repin(panel)
     local top = panel.flowTop or 6
     if type(top) == "function" then top = top() end
     local y, layout = 0, Layout(panel)
@@ -634,10 +635,10 @@ end
 -- traced across the page.
 function BuildGeneral(panel)
     local setup = CastAheadWindow.Button(panel, "Size and position", 160)
-    setup:SetPoint("TOPLEFT", panel, "TOPLEFT", COL_X, -8)
+    CastAheadWindow.Pin(panel, setup, "TOPLEFT", panel, "TOPLEFT", COL_X, -8)
     setup:SetScript("OnClick", function() CastAheadSetup.Enter() end)
     local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    hint:SetPoint("LEFT", setup, "RIGHT", 12, 0)
+    CastAheadWindow.Pin(panel, hint, "LEFT", setup, "RIGHT", 12, 0)
     hint:SetTextColor(0.67, 0.67, 0.67)
     hint:SetText("Best done near training dummies, so the icons show on real nameplates.")
     local function PaintSetup(_, event)
@@ -951,7 +952,7 @@ end
 -- One switch records everything; the rest of the page only looks at it.
 function BuildDevelopment(panel)
     local intro = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    intro:SetPoint("TOPLEFT", panel, "TOPLEFT", COL_X, -6)
+    CastAheadWindow.Pin(panel, intro, "TOPLEFT", panel, "TOPLEFT", COL_X, -6)
     intro:SetJustifyH("LEFT")
     intro:SetWordWrap(true)
     intro:SetText("|cffaaaaaaRecord everything: combat log in dungeons, key journal, enemy casts. Nothing on this page changes what the addon calls out.|r")
@@ -1291,7 +1292,7 @@ end
 function BuildDefensives(panel)
     if not CastAheadSaves then
         local note = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        note:SetPoint("TOPLEFT", panel, "TOPLEFT", COL_X, -6)
+        CastAheadWindow.Pin(panel, note, "TOPLEFT", panel, "TOPLEFT", COL_X, -6)
         note:SetText("Restart the game to finish the CastAhead update - defensive calls are off until then.")
         panel.flowBottom = function() return note:GetStringHeight() + 10 end
         return
@@ -1470,7 +1471,7 @@ end
 
 function BuildReport(panel)
     local intro = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    intro:SetPoint("TOPLEFT", panel, "TOPLEFT", COL_X, -6)
+    CastAheadWindow.Pin(panel, intro, "TOPLEFT", panel, "TOPLEFT", COL_X, -6)
     intro:SetJustifyH("LEFT")
     intro:SetText("|cffaaaaaaPick what it is about, finish the text in the box, copy all of it and paste it into a new GitHub issue or a CurseForge comment. No names of people are included.|r")
     panel.flowTop = 30

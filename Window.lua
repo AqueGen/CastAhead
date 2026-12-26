@@ -178,7 +178,10 @@ function W.PaintSpecBars()
     local viewing = CastAheadSaves and CastAheadSaves.ViewSpecID()
     local specs = Specs()
     for _, bar in ipairs(specBars) do
-        if bar.pick then bar.pick:Select(CastAheadSaves.ViewClassID()) end
+        if bar.pick then
+            bar.pick:SetPoint("TOPLEFT", bar.parent, "TOPLEFT", bar.x, -bar.y)
+            bar.pick:Select(CastAheadSaves.ViewClassID())
+        end
         local room = (bar.width() or 0) - bar.left - (#specs - 1) * SPEC_GAP
         local w = room > 0 and #specs > 0 and math.max(SPEC_MIN_W, math.min(SPEC_W, math.floor(room / #specs))) or SPEC_W
         for i, b in ipairs(bar) do
@@ -199,7 +202,7 @@ function W.PaintSpecBars()
     end
 end
 
-local function ClassPick(parent, x, y, onPick)
+local function ClassPick(parent, onPick)
     if not (GetNumClasses and C_CreatureInfo and C_CreatureInfo.GetClassInfo) then return nil end
     local pick = UI.Dropdown(parent, function()
         local out = {}
@@ -213,14 +216,13 @@ local function ClassPick(parent, x, y, onPick)
         if onPick then onPick() end
         W.PaintSpecBars()
     end)
-    pick:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y)
     return pick
 end
 
 function W.SpecBar(parent, x, y, onPick, roomFromParentLeft)
     if not CastAheadSaves then return 0 end
-    local bar = { parent = parent, y = y, width = roomFromParentLeft or function() return parent:GetWidth() end }
-    bar.pick = ClassPick(parent, x, y, onPick)
+    local bar = { parent = parent, x = x, y = y, width = roomFromParentLeft or function() return parent:GetWidth() end }
+    bar.pick = ClassPick(parent, onPick)
     bar.left = x + (bar.pick and CLASS_W + SPEC_GAP or 0)
     for i = 1, MAX_SPECS do
         local b = W.Button(parent, "", SPEC_W)
@@ -624,6 +626,7 @@ function W.Show(name)
     Saved().page = name
     W.SetFooter("")
     W.SetFooterHint("")
+    W.Repin(page.host)
     page.refresh()
 end
 
@@ -687,6 +690,20 @@ function W.SideScroll(host, top)
     end)
     side:SetScript("OnSizeChanged", function(self) W.SideHint(self, child) end)
     return side, child
+end
+
+local pins = setmetatable({}, { __mode = "k" })
+
+-- For anything set to its page only once, when the page is built. In the game such a region can stay without a rect
+-- until its point is set again, so Repin does that every time the page is laid out.
+function W.Pin(page, region, ...)
+    pins[page] = pins[page] or {}
+    table.insert(pins[page], { region, ... })
+    region:SetPoint(...)
+end
+
+function W.Repin(page)
+    for _, pin in ipairs(pins[page] or {}) do pin[1]:SetPoint(unpack(pin, 2)) end
 end
 
 W.GROUPS = GROUPS

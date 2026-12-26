@@ -238,8 +238,8 @@ local function GuidePage(itemsFor, callsOn, key, offText, health, notes)
         host = h
         top = CastAheadWindow.SpecBar(host, 0, 0, function() CastAheadUI.RefreshSaves() end) + 6
         banner = Banner(host, key, offText, BANNER_ON)
-        banner:SetPoint("TOPLEFT", host, "TOPLEFT", 0, -top)
-        banner:SetPoint("TOPRIGHT", host, "TOPRIGHT", 0, -top)
+        CastAheadWindow.Pin(host, banner, "TOPLEFT", host, "TOPLEFT", 0, -top)
+        CastAheadWindow.Pin(host, banner, "TOPRIGHT", host, "TOPRIGHT", 0, -top)
         more = CastAheadWindow.Button(host, "", 170)
         more:Hide()
         more:SetScript("OnClick", function()

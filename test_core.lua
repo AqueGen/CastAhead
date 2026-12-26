@@ -5686,7 +5686,11 @@ do
     function panel:SetHeight(h) self.height = h end
     local relayout = CastAheadOptions and CastAheadOptions.RelayoutGroups
     check(relayout ~= nil, "Options.lua exposes RelayoutGroups")
+    local above = Group(20, true)
+    CastAheadWindow.Pin(panel, above, "TOPLEFT", panel, "TOPLEFT", 8, -8)
+    above.point = nil
     if relayout then relayout(panel) end
+    check(above.point and above.point.x == 8 and above.point.y == -8, "what stands above the groups gets its point again on every layout")
     check(c.point and c.point.y == -(6 + 108) and panel.height == 6 + 178 + 12,
         "a hidden group leaves no gap: the next one takes its slot")
     check(a.point.x == 8 and c.point.x == 8 and a.right and a.right.x == -8 and c.right.y == c.point.y,
@@ -6553,6 +6557,29 @@ do
     CastAheadOptions.SetSwitch("centerText", true)
     check(CastAheadDB.centerText == nil, "switching it on clears the stored choice")
 
+    ;(function()
+        local savedRelayout, panel = CastAheadOptions.RelayoutGroups, nil
+        CastAheadOptions.RelayoutGroups = function(p) panel = p return savedRelayout(p) end
+        for _, name in ipairs({ "General", "Sounds", "Defensives", "RaidFeatures", "Development", "Report" }) do
+            local built = pcall(CastAheadOptions.ShowPanel, host, name)
+            local placed, lost = {}, 0
+            for _, list in ipairs({ made, texts }) do
+                for _, r in ipairs(list) do
+                    local points = rawget(r, "points")
+                    if points and points[2] == panel then
+                        placed[#placed + 1] = r
+                        rawset(r, "points", nil)
+                    end
+                end
+            end
+            built = built and pcall(CastAheadOptions.ShowPanel, host, name)
+            for _, r in ipairs(placed) do
+                if not rawget(r, "points") and not (r.kind and r.shown == false) then lost = lost + 1 end
+            end
+            check(built and #placed > 0 and lost == 0, name .. ": everything on the page gets its point again when shown, lost " .. lost .. " of " .. #placed)
+        end
+        CastAheadOptions.RelayoutGroups = savedRelayout
+    end)()
     CreateFrame, CastAheadDB, CastAheadBurstWindows = savedCreate, savedDB, savedWindows
     MinimalSliderWithSteppersMixin = savedSlider
     InCombatLockdown = nil
@@ -6861,6 +6888,30 @@ do
         end
         GuideCase("Guide", "Turn on defensive calls", {}, "Defensive calls are off.")
         GuideCase("RaidGuide", "Turn on raid defensive calls", { raidMode = true }, "Raid defensive calls are off.")
+
+        do
+            CastAheadDB = { raidMode = true }
+            CastAheadUI.RefreshTabs()
+            local page
+            for _, frame in ipairs(allFrames) do
+                if frame.kind == "ScrollFrame" then frame.SetScrollChild = function(_, child) page = child end end
+            end
+            for _, name in ipairs({ "Guide", "RaidGuide", "Casts" }) do
+                CastAheadWindow.Show(name)
+                local placed, lost = {}, 0
+                for _, frame in ipairs(allFrames) do
+                    if frame.points and frame.points[2] == page and frame.parent == page then
+                        placed[#placed + 1] = frame
+                        frame.points = nil
+                    end
+                end
+                CastAheadWindow.Show(name)
+                for _, frame in ipairs(placed) do if not frame.points then lost = lost + 1 end end
+                check(#placed > 0 and lost == 0, name .. ": everything on the page gets its point again when shown, lost " .. lost .. " of " .. #placed)
+            end
+            for _, frame in ipairs(allFrames) do if frame.kind == "ScrollFrame" then frame.SetScrollChild = nil end end
+            f:Hide()
+        end
 
         do
             local savedGuide, savedTip, tip = CastAheadSaves.RaidGuide, GameTooltip, {}
