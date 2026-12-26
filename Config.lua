@@ -90,6 +90,43 @@ function C.SoundChannel()
     return C.CHANNEL_DEFAULT
 end
 
+-- LibSharedMedia's own name for silence. A call set to it has no voice and no sound.
+C.SOUND_OFF = "None"
+
+-- What a call plays when no sound is picked for it.
+function C.PlayMode()
+    if not C.Enabled("voice") then return "beep" end
+    return C.Get("voiceTTS") and "speech" or "voice"
+end
+
+-- What a picked sound plays now: "off", "sound" with its file or sound kit, else the play mode -
+-- also for a sound whose addon is gone. Labels, previews and calls all ask here.
+function C.SoundFor(name)
+    if name == C.SOUND_OFF then return "off" end
+    local lsm = name and name ~= "" and LibStub and LibStub("LibSharedMedia-3.0", true)
+    local media = lsm and lsm:Fetch("sound", name, true)
+    if media then return "sound", media end
+    return C.PlayMode()
+end
+
+-- The pick for one cast counts only when every spell it may be has the same one; "" asks for the pick of its call.
+local function SpellPick(candidates)
+    local picks = C.Get("spellSounds")
+    if not (picks and candidates) then return nil end
+    local name
+    for _, row in ipairs(candidates) do
+        local pick = picks[row.spell]
+        if not pick or pick == "" or (name and pick ~= name) then return nil end
+        name = pick
+    end
+    return name
+end
+
+function C.CallSound(advice, candidates)
+    local sounds = C.Get("sounds")
+    return C.SoundFor(SpellPick(candidates) or advice and sounds and sounds[advice.sound or advice.key])
+end
+
 function C.NudgeX()
     return C.Number("nudgeX", 0, -C.NUDGE_MAX, C.NUDGE_MAX)
 end

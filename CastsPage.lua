@@ -65,7 +65,7 @@ local function OverrideSummary(entry)
     if own ~= nil then parts[#parts + 1] = own and "Important" or "Not important" end
     if CastAheadConfig.SpellMuted(entry.spell) then parts[#parts + 1] = "Muted" end
     local sound = SpellSound(entry)
-    if sound then parts[#parts + 1] = sound ~= "" and sound or "Own sound: voice" end
+    if sound then parts[#parts + 1] = sound == "" and "Own sound: same as its call" or sound == CastAheadConfig.SOUND_OFF and "No sound" or sound end
     local lead = CastAheadConfig.SpellLead(entry.spell)
     if lead then parts[#parts + 1] = lead > 0 and string.format("Early %ds", lead) or "Early off" end
     return table.concat(parts, ", ")
@@ -97,6 +97,7 @@ local function RunState(entry)
     if not CastAheadMatch.Advice(entry) then return true, false, silent .. "the logs give it no call, so only its icon and timer show." end
     if not CastAheadConfig.Enabled("sound") then return true, false, silent .. "Sound is off in General." end
     if CastAheadConfig.SpellMuted(entry.spell) then return true, false, silent .. "muted on this cast." end
+    if CastAheadConfig.CallSound(CastAheadMatch.Advice(entry), { entry }) == "off" then return true, false, silent .. "its sound is set to Off." end
     return true, true, nil
 end
 CastAheadUI.RunState = RunState
@@ -362,7 +363,7 @@ local function PaintEditor()
     local own = SpellSound(e)
     editor.ownSound:SetChecked(own ~= nil)
     editor.sound:SetEnabled(own ~= nil)
-    editor.sound:Select(own or "", (own or "") ~= "" and own or "Same as its call")
+    editor.sound:Select(own or "", (own or "") ~= "" and CastAheadOptions.SoundLabel(own) or "Same as its call")
     local lead = CastAheadConfig.SpellLead(e.spell)
     editor.ownLead:SetChecked(lead ~= nil)
     editor.lead:SetEnabled(lead ~= nil)
@@ -475,7 +476,7 @@ local function BuildEditor()
         EditorChanged()
     end)
     editor.ownSound = Check(a, "Own sound", { "TOPLEFT", a, "TOPLEFT", 0, -52 },
-        "A sound in place of the voice for this cast. Unticked, it uses its category's choice from the Sounds tab.")
+        "A sound of its own for this cast, or Off for none. Unticked, it plays like its call on the Sounds page.")
     editor.ownSound:SetScript("OnClick", function(self)
         local e = editor.entry
         SetSpellSound(e, self:GetChecked() and (SpellSound(e) or "") or nil)
@@ -756,7 +757,7 @@ end
 -- outcome shows by where a row sits.
 local SECTIONS = {
     { key = "call", title = "In combat with a call" },
-    { key = "silent", title = "In combat without sound", why = "muted, no call for it, or Sound is off in General" },
+    { key = "silent", title = "In combat without sound", why = "muted, set to Off, no call for it, or Sound is off in General" },
     { key = "hidden", title = "Hidden in combat",
       why = "switched off, not important with Important casts only, or not for your role - hover a row" },
 }

@@ -602,11 +602,14 @@ local function Blocked()
         or (C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown())
 end
 
-local function PickedFile(advice)
-    local name = CastAheadDB and CastAheadDB.sounds and CastAheadDB.sounds[advice.sound or advice.key]
-    local lsm = name and LibStub and LibStub("LibSharedMedia-3.0", true)
-    local sound = lsm and lsm:Fetch("sound", name, true)
-    return type(sound) == "string" and sound or nil
+-- The file the game plays when a debuff lands; nil for silence. A pick has no silence at its start to wait
+-- out `delay`, so a delayed call keeps our clip while there is a voice.
+local function AuraFile(advice, delay)
+    local kind, media = CastAheadConfig.CallSound(advice)
+    if kind == "off" then return nil end
+    local spoken = CastAheadConfig.PlayMode() ~= "beep"
+    if type(media) == "string" and (delay == 0 or not spoken) then return media end
+    return spoken and SOUND_ROOT .. advice.file .. (delay > 0 and "_d" .. delay or "") .. ".ogg" or nil
 end
 
 -- In a raid only the current difficulty's raid debuffs, elsewhere the dungeon aura rows.
@@ -637,13 +640,11 @@ local function RegisterAuraSounds()
     auraPending = false
     ClearAuraSounds()
     if not (CastAheadConfig.SaveCalls() and CastAheadConfig.Enabled("sound")) then return end
-    local voice = CastAheadConfig.Enabled("voice")
     for spellID, row in pairs(AuraRows()) do
         local advice = M.AuraAdvice(row, CastAheadPriority and CastAheadPriority[spellID])
         -- The delay times a defensive; a dispel is best right away.
         local delay = advice and M.IsSave(advice) and row.delay or 0
-        local picked = advice and (delay == 0 or not voice) and PickedFile(advice)
-        local file = advice and (picked or voice and SOUND_ROOT .. advice.file .. (delay > 0 and "_d" .. delay or "") .. ".ogg")
+        local file = advice and AuraFile(advice, delay)
         if file then
             local ok, id = pcall(C_UnitAuras.AddAuraSound, Enum.UnitAuraSoundTrigger.Added, {
                 unitToken = "player", spellID = spellID, soundFileName = file, outputChannel = CastAheadConfig.SoundChannel() })
@@ -712,7 +713,9 @@ end
 function S.LastFiredAt() return lastFiredAt end
 function S.LastCalledAt() return lastCalledAt end
 
-local function Audible(c) return not CastAheadConfig.AllMuted(c.candidates) end
+local function Audible(c)
+    return not CastAheadConfig.AllMuted(c.candidates) and CastAheadConfig.CallSound(c.advice, c.candidates) ~= "off"
+end
 
 function S.NextFireAt(now)
     local soonest

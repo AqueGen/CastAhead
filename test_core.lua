@@ -32,6 +32,73 @@ function GuideText(items)
     return table.concat(lines, "\n")
 end
 
+-- The Sounds page: one rule for all calls and a list of the calls that differ.
+function SoundsPageTest(host, allFrames)
+    local savedLib = LibStub
+    local media = setmetatable({ Fetch = function(_, _, name) return name == "Gong" and "Gong.ogg" or nil end,
+        List = function() return { "Gong", "None" } end }, { __index = function() return function() end end })
+    LibStub = setmetatable({}, { __call = function(_, name, silent)
+        if name == "LibSharedMedia-3.0" then return media end
+        return savedLib and savedLib(name, silent)
+    end })
+    local function Drops(shownOnly)
+        local out = {}
+        for _, f in ipairs(allFrames) do
+            if rawget(f, "SetOptions") and (not shownOnly or f.parent.shown) then out[#out + 1] = f end
+        end
+        return out
+    end
+    local function Options(drop) return type(drop.options) == "function" and drop.options() or drop.options end
+    local function Find(first)
+        for _, drop in ipairs(Drops()) do
+            local list = Options(drop)
+            if list and list[1] and list[1].text and list[1].text:find(first, 1, true) and not (list[2] and list[2].value == "Dialog" and first ~= "Master") then return drop end
+        end
+    end
+    CastAheadDB = {}
+    CastAheadOptions.ShowPanel(host, "Sounds")
+    local play, add = Find("Voice"), nil
+    for _, drop in ipairs(Drops()) do if rawget(drop, "placeholder") == "Add a call" then add = drop end end
+    check(play and play.value == "voice" and add and #Options(add) == 21, "the Sounds page has the Play list and every call to add")
+    if not (play and add) then LibStub = savedLib return end
+    play.onSelect("speech")
+    check(CastAheadDB.voiceTTS == true and CastAheadConfig.PlayMode() == "speech", "Game speech keeps the voice on and prefers the game's")
+    play.onSelect("beep")
+    check(CastAheadDB.voice == false and play.value == "beep", "Beep switches the voice off")
+    play.onSelect("voice")
+    check(CastAheadDB.voice == nil and CastAheadDB.voiceTTS == nil, "Voice clears both")
+    local function Rows()
+        local out = {}
+        for _, f in ipairs(allFrames) do
+            if f.shown and rawget(f, "remove") and rawget(f, "sound") and rawget(f, "key") then out[#out + 1] = f end
+        end
+        return out
+    end
+    check(#Rows() == 0, "no call differs at first")
+    check(add.onSelect("TANK") == false and #Rows() == 1 and CastAheadDB.sounds == nil, "an added call has a row and is saved only with a sound")
+    check(#Options(add) == 20, "and leaves the list of calls to add")
+    local row = Rows()[1]
+    row.sound.onSelect("Gong")
+    check(CastAheadDB.sounds.TANK == "Gong" and row.sound.value == "Gong", "a picked sound is saved for the call")
+    local list = Options(row.sound)
+    check(list[1].text == "Off" and list[1].value == "None" and list[2].value == "Gong" and #list == 2, "Off stands first and None is not listed twice")
+    row.sound.onSelect("None")
+    check(CastAheadDB.sounds.TANK == "None" and CastAheadOptions.SoundLabel("None") == "Off", "Off is stored as the library's own None")
+    CastAheadDB.sounds.TANK = "Gone"
+    CastAheadOptions.Refresh()
+    check(#Rows() == 1 and CastAheadOptions.SoundLabel("Gone") == "Missing, plays Voice: Gone", "a missing sound keeps its row and says what plays")
+    CastAheadDB.voice = false
+    check(CastAheadOptions.SoundLabel("Gone") == "Missing, plays a beep: Gone", "on Beep it says a beep")
+    CastAheadDB.voice, CastAheadDB.sound = nil, false
+    check(CastAheadOptions.SoundLabel("Gone") == "Missing, Sound is off: Gone", "with Sound off it says so")
+    CastAheadDB.sound = nil
+    row.remove.handlers.OnClick(row.remove)
+    check(CastAheadDB.sounds.TANK == nil and #Rows() == 0, "X puts the call back to the rule")
+    CastAheadDB = {}
+    CastAheadOptions.Refresh()
+    LibStub = savedLib
+end
+
 -- WoW stubs ----------------------------------------------------------------
 
 local now = 1000
@@ -1532,7 +1599,7 @@ do
 
     heard = {}
     CastAheadDB = {}
-    CastAheadCore.PreviewSound(CastAheadMatch.ADVICE.KICK)
+    CastAheadCore.PreviewAdvice(CastAheadMatch.ADVICE.KICK)
     check(plainKick(heard[1]), "KICK row: the speaker plays the kick clip, got " .. tostring(heard[1]))
     LibStub = nil
     PlaySoundFile = realPlay
@@ -2458,6 +2525,53 @@ check(clips == 1 and spoken == 0 and sounds == 0, string.format("a chosen sound 
 sounds, spoken, clips = 0, 0, 0
 CastAheadCore.PreviewAdvice(CastAheadMatch.ADVICE.AOE)
 check(clips == 1 and sounds == 0, string.format("a category without a chosen sound plays only its voice, got files=%d beeps=%d", clips, sounds))
+
+-- One decision for a pick: labels, previews and calls agree, and Off is silent everywhere.
+do
+    local A, C = CastAheadMatch.ADVICE, CastAheadConfig
+    local realFetch = LibStub
+    LibStub = function(name)
+        return name == "LibSharedMedia-3.0" and { Fetch = function(_, _, key)
+            return key == "Gong" and "Interface\\Gong.ogg" or key == "Kit" and 12 or key == "None" and "Interface\\Quiet.ogg" or nil
+        end } or nil
+    end
+    local function Heard(db, fn)
+        CastAheadDB = db
+        sounds, spoken, clips = 0, 0, 0
+        fn()
+        return string.format("%d/%d/%d", clips, spoken, sounds)
+    end
+    local function Preview(db, rows) return Heard(db, function() CastAheadCore.PreviewAdvice(A.TANK, rows) end) end
+    local function Call(db, rows) return Heard(db, function() CastAheadCore.Announce(A.TANK, nil, rows) end) end
+    local row = { { spell = 100 } }
+    for _, case in ipairs({
+        { "voice", {}, "voice", "1/0/0" }, { "speech", { voiceTTS = true }, "speech", "0/1/0" },
+        { "beep", { voice = false }, "beep", "0/0/1" }, { "beep wins over speech", { voice = false, voiceTTS = true }, "beep", "0/0/1" },
+        { "a picked file", { sounds = { TANK = "Gong" } }, "sound", "1/0/0" }, { "a picked kit", { sounds = { TANK = "Kit" } }, "sound", "0/0/1" },
+        { "a missing pick", { sounds = { TANK = "Gone" } }, "voice", "1/0/0" },
+        { "a missing pick on Beep", { voice = false, sounds = { TANK = "Gone" } }, "beep", "0/0/1" },
+        { "Off", { sounds = { TANK = "None" } }, "off", "0/0/0" }, { "Off on Beep", { voice = false, sounds = { TANK = "None" } }, "off", "0/0/0" },
+        { "another call Off", { sounds = { AOE = "None" } }, "voice", "1/0/0" },
+        { "this cast Off", { spellSounds = { [100] = "None" } }, "off", "0/0/0" },
+        { "this cast with a sound, its call Off", { spellSounds = { [100] = "Kit" }, sounds = { TANK = "None" } }, "sound", "0/0/1" },
+        { "this cast empty, its call Off", { spellSounds = { [100] = "" }, sounds = { TANK = "None" } }, "off", "0/0/0" },
+    }) do
+        CastAheadDB = case[2]
+        local kind = C.CallSound(A.TANK, row)
+        local preview, call = Preview(case[2], row), Call(case[2], row)
+        check(kind == case[3] and preview == case[4] and call == case[4],
+            string.format("%s plays as %s, got %s, preview %s, call %s", case[1], case[3], tostring(kind), preview, call))
+    end
+    check(Call({ sound = false }) == "0/0/0" and Preview({ sound = false }) == "1/0/0", "Sound off silences calls, a click on a preview is still heard")
+    for _, case in ipairs({ { {}, "\\TANK.ogg" }, { { voiceTTS = true }, "\\TANK.ogg" }, { { voice = false }, nil }, { { sounds = { TANK = "None" } }, nil },
+        { { sounds = { TANK = "Gong" } }, "\\Gong.ogg" }, { { voice = false, sounds = { TANK = "Gong" } }, "\\Gong.ogg" }, { { sound = false }, nil } }) do
+        CastAheadDB = case[1]
+        local file = CastAheadCore.AdviceFile(A.TANK)
+        check(case[2] and file and file:sub(-#case[2]) == case[2] or not case[2] and file == nil,
+            "a boss warning gets " .. tostring(case[2]) .. ", got " .. tostring(file))
+    end
+    LibStub = realFetch
+end
 CastAheadDB = { leadSeconds = 5 }   -- the heads-up is opt-in; most cases want it on
 LibStub = nil
 
@@ -3881,6 +3995,11 @@ do
     local firedBefore = S.LastFiredAt()
     S.Schedule("test:mutedbusy", 100, now + 5, now + 8, def)
     check(S.NextFireAt(now) == nil and S.NextWarnAt(now) == nil, "a muted scheduled save is not an upcoming call")
+    CastAheadDB.spellMute, CastAheadDB.sounds = nil, { DEFENSIVE = "None" }
+    check(S.NextFireAt(now) == nil and S.NextWarnAt(now) == nil, "and neither is one whose call is Off")
+    CastAheadDB.sounds = nil
+    check(S.NextFireAt(now) ~= nil, "back on it is")
+    CastAheadDB.spellMute = { [100] = true }
     run(10)
     check(S.LastFiredAt() == firedBefore, "a muted scheduled save does not count as a call heard")
     CastAheadDB = { saveCalls = true, saveLeadSeconds = 3 }
@@ -3997,6 +4116,29 @@ do
     CastAheadDB.sounds = { TANK = "Kit" }
     CastAheadSaves.Refresh()
     check(files[#files]:match("Sounds\\en\\TANK%.ogg$"), "a picked sound kit id keeps the clip")
+    do
+        CastAheadDB.sounds = { TANK = "None" }
+        CastAheadSaves.Refresh()
+        check(CastAheadSaves.AuraSoundCount() == 0, "a call set to Off registers no debuff sound")
+        CastAheadDB.sounds = {}
+        inCombat = true
+        CastAheadSaves.Refresh()
+        check(CastAheadSaves.AuraSoundCount() == 0 and CastAheadSaves.AuraPending(), "back on in combat waits for the fight to end")
+        inCombat = false
+        fire("PLAYER_REGEN_ENABLED")
+        check(CastAheadSaves.AuraSoundCount() == 1 and files[#files]:match("TANK%.ogg$"), "and registers after it")
+        inCombat = true
+        CastAheadDB.sounds = { TANK = "None" }
+        CastAheadSaves.Refresh()
+        inCombat = false
+        fire("PLAYER_REGEN_ENABLED")
+        check(CastAheadSaves.AuraSoundCount() == 0, "Off picked in combat takes the sound away after it")
+        CastAheadDB.spellSounds = { [5] = "None" }
+        CastAheadDB.sounds = nil
+        CastAheadSaves.Refresh()
+        check(CastAheadSaves.AuraSoundCount() == 1, "a pick for one cast does not touch its debuff sound")
+        CastAheadDB.spellSounds = nil
+    end
     LibStub, CastAheadDB.sounds = nil, nil
     CastAheadDB.saveCalls = nil
     CastAheadSaves.Refresh()
@@ -4074,6 +4216,9 @@ do
     CastAheadSaves.Refresh()
     check(reg[1305963] == "custom/path.ogg", "voice off: a delayed row plays the picked sound at once rather than nothing")
     CastAheadConfig.SetEnabled("voice", true)
+    CastAheadDB.sounds = { DEFENSIVE = "None" }
+    CastAheadSaves.Refresh()
+    check(not reg[1305963] and not reg[1298367], "a delayed raid debuff is silent too when its call is Off")
     LibStub, CastAheadDB.sounds = nil, nil
     kind = "party"
     CastAheadSaves.Refresh()
@@ -5641,9 +5786,12 @@ do
         CastAheadOptions.Refresh()
         local realShow, shows = CastAheadOptions.ShowFeatures, 0
         CastAheadOptions.ShowFeatures = function() shows = shows + 1 end
+        local realTab, tab = CastAheadUI.ShowTab, nil
+        CastAheadUI.ShowTab = function(name) tab = name end
         for _, b in ipairs(opens) do b.handlers.OnClick(b) end
-        CastAheadOptions.ShowFeatures = realShow
-        check(#opens == 2 and shows == 2, "General has two Open buttons, each shows the Features page, got "
+        CastAheadOptions.ShowFeatures, CastAheadUI.ShowTab = realShow, realTab
+        check(tab == "Sounds", "the Sound group's Open button shows the Sounds page, got " .. tostring(tab))
+        check(#opens == 3 and shows == 2, "General has two more Open buttons, each shows the Features page, got "
             .. #opens .. "/" .. shows)
     end
     do
@@ -5882,7 +6030,7 @@ do
                 CastAheadOptions.ShowPanel(host, "General")
                 check(note and note.width == case[2] - 20, "a note wraps to the group width " .. case[2] .. ", got "
                     .. tostring(note and note.width))
-                check(play and play.points and play.points[4] == case[2] - 10 - 52,
+                check(play and play.points and play.points[1] == "TOPRIGHT" and play.points[4] == -10,
                     "the Play button stays at the right end of a group " .. case[2] .. " wide, got "
                     .. tostring(play and play.points and play.points[4]))
             end
@@ -6009,8 +6157,8 @@ do
         check(okDev, "the Development page builds headless " .. tostring(errDev))
         local okSounds, errSounds = pcall(CastAheadOptions.ShowPanel, host, "Sounds")
         check(okSounds, "the Sounds page builds headless " .. tostring(errSounds))
-        for _, s in ipairs({ "Which game volume slider controls the calls.",
-            "Uses the game's speech instead of the recorded voice." }) do
+        for _, s in ipairs({ "Debuffs on you and some burst calls use the recorded voice. With Beep they are silent. "
+            .. "A burst call you turn back on starts with the next boss fight.", "None. All 21 calls play: Voice." }) do
             local found
             -- The Sounds page may have been built by an earlier case, outside `texts`.
             for _, f in ipairs(allFrames) do
@@ -6020,7 +6168,7 @@ do
             end
             check(found, "the Sounds page says: " .. s)
         end
-        for _, s in ipairs({ "Plays the call sound. Off silences the addon.", "Speaks the call out loud.",
+        for _, s in ipairs({ "Plays the call sound. Off silences the addon.", "Calls play: Voice",
             "Puts the predictions on the game's encounter timeline.", "Turns raid calls on. Experimental.",
             "Adds the Development page. Changes no calls.",
             "Copy the files off and clear the journal here when it asks.",
@@ -6033,7 +6181,6 @@ do
             check(Text(s) ~= nil, "a visible sentence says: " .. s)
         end
         for _, chain in ipairs({
-            { "Sound", "Plays the call sound. Off silences the addon.", "Voice" },
             { "Feed the Blizzard timeline", "Puts the predictions on the game's encounter timeline.", "Show in BigWigs bars" },
             { "Raid (experimental)", "Turns raid calls on. Experimental.", "Defensive calls in raids" },
             { "Defensive calls in raids", "Calls a defensive for a dangerous boss debuff on you.", "Burst windows" },
@@ -6046,7 +6193,7 @@ do
                 chain[3] .. " sits under the note of " .. chain[1])
         end
         local groups = {}
-        for _, title in ipairs({ "What to call out", "Sound", "Centre call" }) do
+        for _, title in ipairs({ "What to call out", "Centre call" }) do
             groups[title] = Group(title)
             check(groups[title] and groups[title].stage, title .. " has a stage")
             if not (groups[title] and groups[title].stage) then return end
@@ -6194,7 +6341,7 @@ do
             "early warning at 5 puts the tick 5s of 15 before the cast, got " .. tostring(lead and lead.tick.x))
         CastAheadDB = {}
 
-        local focus = Canvases(groups["Sound"], "kicks")[1]
+        local focus = Canvases(groups["What to call out"], "kicks")[1]
         check(focus and focus.focus and focus.kicks[1].shown and focus.kicks[2].shown and focus.alpha == 1
             and focus.kicks[1].labelValue == "KICK" and focus.speakers[1].shown and focus.speakers[2].shown,
             "kick voice for every mob: both plates carry KICK and a speaker")
@@ -6204,7 +6351,6 @@ do
             and not focus.speakers[2].shown and focus.alpha == 1,
             "kick voice for my focus: both plates keep KICK, only the focus one keeps its speaker")
         CastAheadDB = {}
-        check(groups["Sound"].handlers.OnSizeChanged == nil, "the Sound group leaves its height to the stage")
 
         local saves, burst = Canvases(groups.Dungeon, "block")[1], Canvases(groups.Raid, "block")[1]
         check(saves and saves.alpha == 0.35 and Off("Off - no defensive calls"), "defensive calls off dim their picture")
@@ -6251,20 +6397,12 @@ do
         for _, b in ipairs(made) do
             if rawget(b, "buttonText") == "Play" then plays[#plays + 1] = b end
         end
-        local realPreview, realMedia = CastAheadCore.PreviewSound, CastAheadCore.PreviewMedia
-        CastAheadCore.PreviewSound = function(advice, _, voice) previews[#previews + 1] = { advice, voice } end
-        CastAheadCore.PreviewMedia = function(name, advice) previews[#previews + 1] = { advice, "media", name } end
+        local realPreview = CastAheadCore.PreviewAdvice
+        CastAheadCore.PreviewAdvice = function(advice) previews[#previews + 1] = advice end
         if plays[1] then plays[1].handlers.OnClick(plays[1]) end
-        check(#plays == 2 and #previews == 1 and previews[1][1] == CastAheadMatch.ADVICE.KICK and previews[1][2] == true,
-            "Sound's Play plays the kick call once, spoken while the voice is on")
-        CastAheadDB.voice = false
-        if plays[1] then plays[1].handlers.OnClick(plays[1]) end
-        check(previews[2] and previews[2][2] == false, "Sound's Play skips the voice while the voice is off")
-        CastAheadDB.voice = nil
-        if plays[2] then plays[2].handlers.OnClick(plays[2]) end
-        check(previews[3] and previews[3][1] == CastAheadMatch.ADVICE.KICK and previews[3][2] == "media"
-            and previews[3][3] == nil, "Voice's Play speaks the kick call")
-        CastAheadCore.PreviewSound, CastAheadCore.PreviewMedia = realPreview, realMedia
+        check(#plays == 1 and #previews == 1 and previews[1] == CastAheadMatch.ADVICE.KICK, "General's one Play button plays the kick call")
+        CastAheadCore.PreviewAdvice = realPreview
+        SoundsPageTest(host, allFrames)
 
         local what = groups["What to call out"]
         local line = Text("Puts the predictions on the game's encounter timeline.")
@@ -7411,12 +7549,13 @@ do
     B.OnEncounter("ENCOUNTER_END", 3101, 8, now)
 
     for _, db in ipairs({ {}, { burstCalls = true }, { raidMode = true, burstCalls = true, voice = false },
-        { raidMode = true, burstCalls = true, sound = false } }) do
+        { raidMode = true, burstCalls = true, sound = false },
+        { raidMode = true, burstCalls = true, sounds = { BURST = "None" } } }) do
         sounds, CastAheadDB = {}, db
         B.OnEncounter("ENCOUNTER_START", 3101, 8, now)
         run(3)
         B.OnEncounter("ENCOUNTER_END", 3101, 8, now)
-        check(#sounds == 0, "burst event: switched off, voice off or sound off arms nothing")
+        check(#sounds == 0, "burst event: switched off, voice off, sound off or the call Off arms nothing")
     end
 
     do
@@ -7439,6 +7578,23 @@ do
         run(0.5)
         check(#sounds == 2 and sounds[2].id == 610 and sounds[2].sound == nil,
             "burst event: " .. change .. " switched off mid-fight takes the sound off, got " .. #sounds)
+        B.OnEncounter("ENCOUNTER_END", 3101, 8, now)
+    end
+
+    do
+        sounds, CastAheadDB = {}, { raidMode = true, burstCalls = true }
+        B.OnEncounter("ENCOUNTER_START", 3101, 8, now)
+        run(3)
+        CastAheadDB.sounds = { BURST = "None" }
+        run(0.5)
+        check(#sounds == 2 and sounds[2].sound == nil, "burst event: Off picked mid-fight takes the sound off at once")
+        CastAheadDB.sounds = nil
+        run(3)
+        check(#sounds == 2, "burst event: back on, this fight stays silent")
+        B.OnEncounter("ENCOUNTER_END", 3101, 8, now)
+        B.OnEncounter("ENCOUNTER_START", 3101, 8, now)
+        run(3)
+        check(#sounds == 3 and sounds[3].sound ~= nil, "burst event: and the next fight has the sound again")
         B.OnEncounter("ENCOUNTER_END", 3101, 8, now)
     end
 
@@ -7725,7 +7881,7 @@ end
         local n = 0
         for i = 1, #allFrames do
             local f = allFrames[i]
-            if f.shown and IsBar(f) and f._plate and match(f._plate) then n = n + 1 end
+            if f.shown and IsBar(f) and rawget(f, "_plate") and match(f._plate) then n = n + 1 end
         end
         return n
     end
@@ -8575,7 +8731,9 @@ end)()
     check(C.LeadFor({ { spell = 1 } }) == 6, "lead: an own warning works with the global one off")
     CastAheadDB.spellSounds = { [1] = "Bell", [2] = "" }
     check(CastAheadUI.OverrideSummary({ spell = 1 }) == "Bell, Early 6s", "overrides: sound and warning listed")
-    check(CastAheadUI.OverrideSummary({ spell = 2 }) == "Own sound: voice, Early off", "overrides: a ticked sound with no pick is listed as the voice")
+    check(CastAheadUI.OverrideSummary({ spell = 2 }) == "Own sound: same as its call, Early off", "overrides: a ticked sound with no pick is listed as its call's")
+    CastAheadDB.spellSounds[3] = "None"
+    check(CastAheadUI.OverrideSummary({ spell = 3 }):find("^No sound"), "overrides: a cast set to Off is listed as no sound")
     check(CastAheadUI.OverrideSummary({ spell = 9 }) == "", "overrides: nothing own, nothing listed")
     CastAheadDB.spellImportant = { [1] = false }
     CastAheadDB.spellMute = { [1] = true, [2] = true }

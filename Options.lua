@@ -164,8 +164,6 @@ local SWITCHES = {
         tip = "When BigWigs hides the game's timeline, show the predictions as BigWigs bars. A BigWigs update may break this." },
     sound = { label = "Sound",
         tip = "Master switch for everything the addon plays." },
-    voice = { label = "Voice",
-        tip = "Speak the response out loud: \"tank buster\", \"dodge\", \"kick\"." },
     kickFocusOnly = { label = "Kick calls only for my focus", defaultOff = true },
     fixedSpacing = { label = "Fixed spacing", defaultOff = true,
         tip = "Space icons evenly, whatever the word length. Two long words side by side may overlap." },
@@ -613,6 +611,24 @@ end
 
 local function OnOff(on) return on and "on" or "off" end
 
+local SOUND_ROWS = { "KICK", "CC", "TANK", "AOE", "DODGE", "FRONTAL", "TARGET", "DISPEL",
+    "POISON", "CURSE", "MAGIC", "DISEASE", "BLEED", "SOOTHE", "PURGE", "SWITCH", "ADDS", "ALERT",
+    "DEFENSIVE", "SOON", "BURST" }
+local PLAY_MODES = { { text = "Voice", value = "voice" }, { text = "Game speech", value = "speech" }, { text = "Beep", value = "beep" } }
+local PLAY_NAMES = {}
+for _, mode in ipairs(PLAY_MODES) do PLAY_NAMES[mode.value] = mode.text end
+
+local function SoundPick(key)
+    local name = CastAheadDB and CastAheadDB.sounds and CastAheadDB.sounds[key]
+    return name ~= "" and name or nil
+end
+
+local function OwnSounds()
+    local n = 0
+    for _, key in ipairs(SOUND_ROWS) do if SoundPick(key) then n = n + 1 end end
+    return n
+end
+
 -- Groups in reading order: what is announced at all first, then the places
 -- it is drawn. Each group carries its own on/off switch, so nothing has to be
 -- traced across the page.
@@ -663,8 +679,10 @@ function BuildGeneral(panel)
         { "TOPLEFT", what, "TOPLEFT", 10, -26 }, Filtered)
     local role = BuildSwitch(panel, "roleFilter",
         { "TOPLEFT", important, "BOTTOMLEFT", 0, -4 }, Filtered)
+    local focusOnly = BuildSwitch(panel, "kickFocusOnly", { "TOPLEFT", role, "BOTTOMLEFT", 0, -4 }, Filtered)
+    local kickNote = Note(panel, focusOnly, "On: only your enemy focus gets kick calls. No focus, or a friendly or dead one: every mob gets them.")
     local timeline = BuildSwitch(panel, "timeline",
-        { "TOPLEFT", role, "BOTTOMLEFT", 0, -4 }, OutputChanged)
+        { "TOPLEFT", kickNote, "BOTTOMLEFT", 0, -4 }, OutputChanged)
     local timelineNote = Note(panel, timeline, "Puts the predictions on the game's encounter timeline.")
     local PaintTimelineOff
     local bigwigs = BuildSwitch(panel, "bigwigsBars",
@@ -721,66 +739,7 @@ function BuildGeneral(panel)
         on = function() return true end,
         off = "",
     })
-    whatStage.Picture(lead, WarningStrip(CastAheadConfig.Lead))
-    -- The box is as tall as what it holds: the warning line takes room only while it
-    -- has something to say, and the slider moves up under the switches when it does not
-    function PaintTimelineOff()
-        local off = C_EncounterTimeline and C_EncounterTimeline.IsFeatureEnabled
-            and not C_EncounterTimeline.IsFeatureEnabled()
-        local bigWigs = type(BigWigsLoader) == "table"
-        bigwigs:SetShown(bigWigs)
-        local last = bigWigs and bigwigs or timelineNote
-        local text
-        if off and bigWigs and not CastAheadConfig.Enabled("bigwigsBars") then
-            text = "BigWigs has the game's timeline off: tick Show in BigWigs bars, or turn on its Blizzard timeline."
-        elseif off and not bigWigs then
-            text = "The game's timeline is switched off."
-        end
-        timelineOff:ClearAllPoints()
-        timelineOff:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 4, -2)
-        timelineOff:SetWidth(ColumnW(panel) - 24)
-        timelineOff:SetText(text or "")
-        timelineOff:SetShown(text ~= nil)
-        leadLabel:ClearAllPoints()
-        leadLabel:SetPoint("TOPLEFT", text and timelineOff or last, "BOTTOMLEFT", text and 2 or 6, -10)
-        local switches = bigWigs and 4 or 3
-        whatStage.Fit(26 + switches * 26 + timelineNote:GetStringHeight() + 2
-            + (text and timelineOff:GetStringHeight() + 2 or 0) + 92)
-    end
-    PaintTimelineOff()
-    table.insert(refreshers, PaintTimelineOff)
-
-    local audio = BuildGroup(panel, "Sound", 126)
-    local audioStage = BuildStage(panel, audio)
-    local sound = BuildSwitch(panel, "sound", { "TOPLEFT", audio, "TOPLEFT", 10, -26 }, RedrawAndSaves)
-    local soundNote = Note(panel, sound, "Plays the call sound. Off silences the addon.")
-    local voice = BuildSwitch(panel, "voice", { "TOPLEFT", soundNote, "BOTTOMLEFT", 0, -4 }, RedrawAndSaves)
-    local voiceNote = Note(panel, voice, "Speaks the call out loud.")
-    local focusOnly = BuildSwitch(panel, "kickFocusOnly", { "TOPLEFT", voiceNote, "BOTTOMLEFT", 0, -4 }, function()
-        Redraw()
-        audioStage.Paint()
-    end)
-    local kickNote = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    kickNote:SetJustifyH("LEFT")
-    kickNote:SetTextColor(0.7, 0.7, 0.7)
-    kickNote:SetSpacing(3)
-    kickNote:SetPoint("TOPLEFT", focusOnly, "BOTTOMLEFT", 4, -2)
-    Column(panel, function(w) kickNote:SetWidth(w - 24) end)
-    kickNote:SetText("On: only your enemy focus gets kick calls. No focus, or a friendly or dead one: every mob gets them.\n"
-        .. "Off: every mob gets kick calls.")
-    local function FitAudio()
-        audioStage.Fit(26 + 3 * focusOnly:GetHeight() + 2 * 4 + soundNote:GetStringHeight() + voiceNote:GetStringHeight()
-            + 3 * 2 + kickNote:GetStringHeight() + 12)
-    end
-    table.insert(refreshers, FitAudio)
-    local KICK = CastAheadMatch.ADVICE.KICK
-    local soundPlay = CastAheadWindow.Button(panel, "Play", 44)
-    Column(panel, function(w) soundPlay:SetPoint("LEFT", sound, "LEFT", w - 10 - 52, 0) end)
-    soundPlay:SetScript("OnClick", function() CastAheadCore.PreviewSound(KICK, nil, CastAheadConfig.Enabled("voice")) end)
-    local voicePlay = CastAheadWindow.Button(panel, "Play", 44)
-    Column(panel, function(w) voicePlay:SetPoint("LEFT", voice, "LEFT", w - 10 - 52, 0) end)
-    voicePlay:SetScript("OnClick", function() CastAheadCore.PreviewMedia(nil, KICK) end)
-    audioStage.Picture(focusOnly, {
+    whatStage.Picture(focusOnly, {
         build = function(canvas)
             canvas.kicks, canvas.plates, canvas.speakers = {}, {}, {}
             for i, name in ipairs({ "Focus", "Other mob" }) do
@@ -822,7 +781,54 @@ function BuildGeneral(panel)
         on = function() return true end,
         off = "",
     })
-    FitAudio()
+    whatStage.Picture(lead, WarningStrip(CastAheadConfig.Lead))
+    -- The box is as tall as what it holds: the warning line takes room only while it
+    -- has something to say, and the slider moves up under the switches when it does not
+    function PaintTimelineOff()
+        local off = C_EncounterTimeline and C_EncounterTimeline.IsFeatureEnabled
+            and not C_EncounterTimeline.IsFeatureEnabled()
+        local bigWigs = type(BigWigsLoader) == "table"
+        bigwigs:SetShown(bigWigs)
+        local last = bigWigs and bigwigs or timelineNote
+        local text
+        if off and bigWigs and not CastAheadConfig.Enabled("bigwigsBars") then
+            text = "BigWigs has the game's timeline off: tick Show in BigWigs bars, or turn on its Blizzard timeline."
+        elseif off and not bigWigs then
+            text = "The game's timeline is switched off."
+        end
+        timelineOff:ClearAllPoints()
+        timelineOff:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 4, -2)
+        timelineOff:SetWidth(ColumnW(panel) - 24)
+        timelineOff:SetText(text or "")
+        timelineOff:SetShown(text ~= nil)
+        leadLabel:ClearAllPoints()
+        leadLabel:SetPoint("TOPLEFT", text and timelineOff or last, "BOTTOMLEFT", text and 2 or 6, -10)
+        local switches = bigWigs and 5 or 4
+        whatStage.Fit(26 + switches * 26 + kickNote:GetStringHeight() + timelineNote:GetStringHeight() + 4
+            + (text and timelineOff:GetStringHeight() + 2 or 0) + 92)
+    end
+    PaintTimelineOff()
+    table.insert(refreshers, PaintTimelineOff)
+
+    local audio = BuildGroup(panel, "Sound", 98)
+    local sound = BuildSwitch(panel, "sound", { "TOPLEFT", audio, "TOPLEFT", 10, -26 }, RedrawAndSaves)
+    local soundNote = Note(panel, sound, "Plays the call sound. Off silences the addon.")
+    local soundPlay = CastAheadWindow.Button(panel, "Play", 60)
+    soundPlay:SetPoint("TOPRIGHT", audio, "TOPRIGHT", -10, -26)
+    soundPlay:SetScript("OnClick", function() CastAheadCore.PreviewAdvice(CastAheadMatch.ADVICE.KICK) end)
+    local rule = Note(panel, soundNote, "")
+    rule:SetPoint("TOPLEFT", soundNote, "BOTTOMLEFT", 0, -10)
+    Column(panel, function(w) rule:SetWidth(w - 90) end)
+    local openSounds = CastAheadWindow.Button(panel, "Open", 60)
+    openSounds:SetPoint("RIGHT", audio, "RIGHT", -10, 0)
+    openSounds:SetPoint("TOP", rule, "TOP", 0, 4)
+    openSounds:SetScript("OnClick", function() CastAheadUI.ShowTab("Sounds") end)
+    table.insert(refreshers, function()
+        local own = OwnSounds()
+        rule:SetText("Calls play: " .. PLAY_NAMES[CastAheadConfig.PlayMode()]
+            .. (own > 0 and string.format(", %d with a sound of %s own", own, own == 1 and "its" or "their") or ""))
+        audio:SetHeight(26 + sound:GetHeight() + 2 + soundNote:GetStringHeight() + 10 + math.max(rule:GetStringHeight(), 16) + 10)
+    end)
 
     local plates = BuildGroup(panel, "Nameplate icons", 124)
     local platesStage = BuildStage(panel, plates)
@@ -1691,36 +1697,70 @@ function BuildReport(panel)
     table.insert(refreshers, Paint)
 end
 
-local SOUND_ROWS = { "KICK", "CC", "TANK", "AOE", "DODGE", "FRONTAL", "TARGET", "DISPEL",
-    "POISON", "CURSE", "MAGIC", "DISEASE", "BLEED", "SOOTHE", "PURGE", "SWITCH", "ADDS", "ALERT",
-    "DEFENSIVE", "SOON", "BURST" }
 local SOUND_ROW_H = 26
 
--- Every sound LibSharedMedia knows under a first entry of the caller's own ("" as value).
+-- The choices for one call: `first` ("" as value) when given, Off, then every sound LibSharedMedia knows.
 function CastAheadOptions.SoundOptions(first)
     local lsm = LibStub and LibStub("LibSharedMedia-3.0", true)
-    local out = { { text = first, value = "" } }
-    for _, name in ipairs(lsm and lsm:List("sound") or {}) do out[#out + 1] = { text = name, value = name } end
+    local out = {}
+    if first then out[1] = { text = first, value = "" } end
+    out[#out + 1] = { text = "Off", value = CastAheadConfig.SOUND_OFF }
+    for _, name in ipairs(lsm and lsm:List("sound") or {}) do
+        if name ~= CastAheadConfig.SOUND_OFF then out[#out + 1] = { text = name, value = name } end
+    end
     return out
 end
 
-function BuildSounds(panel)
-    local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    hint:SetPoint("TOPLEFT", panel, "TOPLEFT", 4, -4)
-    hint:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -4, -4)
-    hint:SetJustifyH("LEFT")
-    hint:SetJustifyV("TOP")
-    hint:SetWordWrap(true)
-    hint:SetText("|cffaaaaaaVoice = the spoken call (a stock beep when it cannot speak). A sound plays instead of the voice.|r")
+local MISSING = { voice = "plays Voice", speech = "plays Game speech", beep = "plays a beep" }
 
-    -- Off by default: the shipped clips speak unless this is on. Gated on the
-    -- game's own Combat Audio Alerts setting, which it cannot work without.
-    local tts = UI.Checkbox(panel)
-    tts:SetPoint("TOPLEFT", hint, "BOTTOMLEFT", -4, -4)
-    tts.text = tts:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    tts.text:SetPoint("LEFT", tts, "RIGHT", 2, 0)
-    local openGame = CastAheadWindow.Button(panel, "Open game options", 130)
-    openGame:SetPoint("LEFT", tts.text, "RIGHT", 10, 0)
+-- What the list of a picked sound reads; a sound whose addon is gone says what is heard instead.
+function CastAheadOptions.SoundLabel(name)
+    local kind = CastAheadConfig.SoundFor(name)
+    if kind == "off" then return "Off" end
+    if kind == "sound" then return name end
+    return "Missing, " .. (CastAheadConfig.Enabled("sound") and MISSING[kind] or "Sound is off") .. ": " .. name
+end
+
+function BuildSounds(panel)
+    local function Tip(control, title, text)
+        control:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(title, 1, 1, 1)
+            GameTooltip:AddLine(text, nil, nil, nil, true)
+            GameTooltip:Show()
+        end)
+        control:SetScript("OnLeave", GameTooltip_Hide)
+    end
+    local function Label(parent, text)
+        local label = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        label:SetJustifyH("LEFT")
+        label:SetText(text)
+        return label
+    end
+    local function Changed()
+        RedrawAndSaves()
+        Refresh()
+        panel:Relayout()
+    end
+
+    local all = BuildGroup(panel, "All calls", 150)
+    local play = UI.Dropdown(all, PLAY_MODES, 140, 22, function(mode)
+        CastAheadConfig.SetEnabled("voice", mode ~= "beep")
+        if mode ~= "beep" then CastAheadConfig.Set("voiceTTS", mode == "speech" or nil) end
+        Changed()
+    end)
+    play:SetPoint("TOPLEFT", all, "TOPLEFT", 110, -28)
+    Label(all, "Play"):SetPoint("LEFT", play, "LEFT", -100, 0)
+    Tip(play, "Play", "Voice: the addon's recorded calls. Game speech: the game's own combat voice. Beep: a short game sound for each kind of call.")
+    local test = CastAheadWindow.Button(all, "Test", 50)
+    test:SetPoint("LEFT", play, "RIGHT", 8, 0)
+    test:SetScript("OnClick", function() CastAheadCore.PreviewMedia(nil, CastAheadMatch.ADVICE.KICK) end)
+
+    -- The game speaks only while its own Combat Audio Alerts are on.
+    local speechOff = Note(panel, play, "Combat Audio Alerts are off in the game's Accessibility options. The recorded voice plays instead.")
+    speechOff:SetTextColor(1, 0.38, 0.38)
+    local openGame = CastAheadWindow.Button(all, "Open game options", 130)
+    openGame:SetPoint("TOPLEFT", speechOff, "BOTTOMLEFT", 0, -4)
     openGame:SetScript("OnClick", function()
         if not (Settings and Settings.OpenToCategory) then return end
         local id
@@ -1729,103 +1769,125 @@ function BuildSounds(panel)
         end
         Settings.OpenToCategory(id, CAA_ENABLE_COMBAT_AUDIO_ALERTS)
     end)
-    local ttsLine = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    ttsLine:SetTextColor(unpack(T.muted))
-    ttsLine:SetJustifyH("LEFT")
-    ttsLine:SetWordWrap(true)
-    ttsLine:SetPoint("TOPLEFT", tts, "BOTTOMLEFT", 4, -2)
-    ttsLine:SetPoint("RIGHT", panel, "RIGHT", -4, 0)
-    ttsLine:SetText("Uses the game's speech instead of the recorded voice.")
-    local function PaintTTS()
-        local api = C_CombatAudioAlert
-        local gameOn = api and api.IsEnabled and api.IsEnabled()
-        tts:SetEnabled(gameOn and true or false)
-        tts.text:SetText(gameOn and "Game TTS voice"
-            or "Game TTS voice |cffff6060(Combat Audio Alerts are off in the game's Accessibility options)|r")
-        openGame:SetShown(not gameOn)
-    end
-    tts:RegisterEvent("CVAR_UPDATE")
-    tts:SetScript("OnEvent", PaintTTS)
-    tts:SetChecked(CastAheadDB and CastAheadDB.voiceTTS == true)
-    PaintTTS()
-    tts:SetScript("OnClick", function(self)
-        CastAheadDB = CastAheadDB or {}
-        CastAheadDB.voiceTTS = self:GetChecked() and true or nil
-    end)
-    tts:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText("Game TTS voice", 1, 1, 1)
-        GameTooltip:AddLine("Use the game's built-in combat text-to-speech instead of the addon's recorded clips. Needs Combat Audio Alerts enabled in the game's Accessibility options; when it cannot speak, the clips play instead.", nil, nil, nil, true)
-        GameTooltip:Show()
-    end)
-    tts:SetScript("OnLeave", GameTooltip_Hide)
-    table.insert(refreshers, function()
-        tts:SetChecked(CastAheadDB and CastAheadDB.voiceTTS == true)
-        PaintTTS()
-    end)
 
-    local channelLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    channelLabel:SetPoint("TOPLEFT", ttsLine, "BOTTOMLEFT", 0, -12)
-    channelLabel:SetText("Sound channel")
-    local channel = UI.Dropdown(panel, Choices(CastAheadConfig.CHANNELS), 140, 22, function(name)
+    local channel = UI.Dropdown(all, Choices(CastAheadConfig.CHANNELS), 140, 22, function(name)
         CastAheadConfig.Set("soundChannel", name ~= CastAheadConfig.CHANNEL_DEFAULT and name or nil)
         SaveRefresh()
     end)
-    channel:SetPoint("TOPLEFT", ttsLine, "BOTTOMLEFT", 96, -6)
-    table.insert(refreshers, function() channel:Select(CastAheadConfig.SoundChannel()) end)
-    local channelLine = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    channelLine:SetPoint("LEFT", channel, "RIGHT", 12, 0)
-    channelLine:SetTextColor(unpack(T.muted))
-    channelLine:SetText("Which game volume slider controls the calls.")
-    channel:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText("Sound channel", 1, 1, 1)
-        GameTooltip:AddLine("Which of the game's volume sliders (Options > Sound) controls the calls. Master follows the master volume only; pick Dialog to set the calls apart and turn the game's effects down without losing them.", nil, nil, nil, true)
-        GameTooltip:Show()
+    Label(all, "Volume follows"):SetPoint("LEFT", channel, "LEFT", -100, 0)
+    Tip(channel, "Volume follows", "Which of the game's volume sliders (Options > Sound) controls the calls. Master follows the master volume only. Pick Dialog to set the calls apart and turn the game's effects down without losing them.")
+    local note = Note(panel, channel, "Debuffs on you and some burst calls use the recorded voice. With Beep they are silent. "
+        .. "A burst call you turn back on starts with the next boss fight.")
+    note:ClearAllPoints()
+    Column(panel, function(w)
+        speechOff:SetWidth(w - 120)
+        note:SetWidth(w - 20)
     end)
-    channel:SetScript("OnLeave", GameTooltip_Hide)
 
-    local body = CreateFrame("Frame", nil, panel)
-    body:SetPoint("TOPLEFT", channel, "BOTTOMLEFT", -100, -10)
-    body:SetSize(400, #SOUND_ROWS * SOUND_ROW_H)
-    panel.flowTop = function()
-        return 4 + hint:GetStringHeight() + 4 + tts:GetHeight() + 2 + ttsLine:GetStringHeight() + 6
-            + channel:GetHeight() + 10
-            + #SOUND_ROWS * SOUND_ROW_H
+    local own = BuildGroup(panel, "Different for these calls", 100)
+    local rows, adding = {}, nil
+    local offNote = Note(panel, own, "Off also silences debuffs on you and some burst calls. They have no icon.")
+    local rest = Note(panel, own, "")
+    local function Pick(key, name)
+        CastAheadDB = CastAheadDB or {}
+        CastAheadDB.sounds = CastAheadDB.sounds or {}
+        CastAheadDB.sounds[key] = name
+        if adding == key then adding = nil end
+        Changed()
     end
-
-    for i, key in ipairs(SOUND_ROWS) do
+    local function Row(i)
+        if rows[i] then return rows[i] end
+        local row = CreateFrame("Frame", nil, own)
+        row:SetHeight(SOUND_ROW_H)
+        row:SetPoint("TOPLEFT", own, "TOPLEFT", 10, -28 - (i - 1) * SOUND_ROW_H)
+        row:SetPoint("RIGHT", own, "RIGHT", -10, 0)
+        row.label = Label(row, "")
+        row.label:SetPoint("LEFT", row, "LEFT", 0, 0)
+        row.label:SetWidth(96)
+        row.label:SetWordWrap(false)
+        row.sound = UI.Dropdown(row, function() return CastAheadOptions.SoundOptions() end, 240, 22, function(name) Pick(row.key, name) end)
+        row.sound:SetPoint("LEFT", row, "LEFT", 100, 0)
+        Column(panel, function(w) row.sound:SetWidth(math.max(math.min(w - 204, 260), 140)) end)
+        row.sound:SetPlaceholder("Pick a sound")
+        row.sound.onPreview = function(name) CastAheadCore.PreviewMedia(name, CastAheadMatch.ADVICE[row.key]) end
+        row.test = CastAheadWindow.Button(row, "Test", 50)
+        row.test:SetPoint("LEFT", row.sound, "RIGHT", 6, 0)
+        row.test:SetScript("OnClick", function() CastAheadCore.PreviewAdvice(CastAheadMatch.ADVICE[row.key]) end)
+        row.remove = CastAheadWindow.Button(row, "X", 22)
+        row.remove:SetPoint("LEFT", row.test, "RIGHT", 6, 0)
+        row.remove:SetScript("OnClick", function() Pick(row.key, nil) end)
+        Tip(row.remove, "Remove", "This call plays like all the others again.")
+        rows[i] = row
+        return row
+    end
+    local function CallName(key)
         local advice = CastAheadMatch.ADVICE[key]
-        local y = -(i - 1) * SOUND_ROW_H
-        local label = body:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        label:SetPoint("TOPLEFT", body, "TOPLEFT", 0, y - 6)
-        label:SetWidth(90)
-        label:SetJustifyH("LEFT")
-        label:SetText(string.format("|cff%02x%02x%02x%s|r",
-            advice.r * 255, advice.g * 255, advice.b * 255, advice.label))
-
-        local dropdown = UI.Dropdown(body, function() return CastAheadOptions.SoundOptions("Voice") end, 240, 22, function(name)
-            CastAheadDB = CastAheadDB or {}
-            CastAheadDB.sounds = CastAheadDB.sounds or {}
-            CastAheadDB.sounds[key] = name ~= "" and name or nil
-            SaveRefresh()
-        end)
-        dropdown:SetPoint("TOPLEFT", body, "TOPLEFT", 96, y)
-        dropdown.onPreview = function(name) CastAheadCore.PreviewMedia(name ~= "" and name or nil, advice) end
-        table.insert(refreshers, function()
-            local name = CastAheadDB and CastAheadDB.sounds and CastAheadDB.sounds[key] or ""
-            dropdown:Select(name, name == "" and "Voice" or name)
-        end)
-
-        local hear = CreateFrame("Button", nil, body)
-        hear:SetSize(18, 18)
-        hear:SetPoint("LEFT", dropdown, "RIGHT", 8, 0)
-        hear:SetNormalAtlas("chatframe-button-icon-speaker-on")
-        hear:SetHighlightAtlas("chatframe-button-icon-speaker-on")
-        hear:SetScript("OnClick", function()
-            if CastAheadCore and CastAheadCore.PreviewSound then CastAheadCore.PreviewSound(advice) end
-        end)
+        return string.format("|cff%02x%02x%02x%s|r", advice.r * 255, advice.g * 255, advice.b * 255, advice.label)
     end
+    local add = UI.Dropdown(own, function()
+        local out = {}
+        for _, key in ipairs(SOUND_ROWS) do
+            if not SoundPick(key) and key ~= adding then out[#out + 1] = { text = CallName(key), value = key } end
+        end
+        return out
+    end, 160, 22, function(key)
+        adding = key
+        Refresh()
+        panel:Relayout()
+        return false
+    end)
+    add:SetPlaceholder("Add a call")
+    panel:HookScript("OnHide", function() adding = nil end)
+
+    table.insert(refreshers, function()
+        local mode = CastAheadConfig.PlayMode()
+        play:Select(mode)
+        channel:Select(CastAheadConfig.SoundChannel())
+        local api = C_CombatAudioAlert
+        local mute = mode == "speech" and not (api and api.IsEnabled and api.IsEnabled())
+        speechOff:SetShown(mute)
+        openGame:SetShown(mute)
+        local y = 28 + 22 + 8
+        if mute then y = y + speechOff:GetStringHeight() + 4 + 20 + 8 end
+        channel:SetPoint("TOPLEFT", all, "TOPLEFT", 110, -y)
+        note:SetPoint("TOPLEFT", all, "TOPLEFT", 10, -(y + 22 + 8))
+        all:SetHeight(y + 22 + 8 + note:GetStringHeight() + 10)
+
+        local n, off = 0, false
+        for _, key in ipairs(SOUND_ROWS) do
+            local name = SoundPick(key)
+            if name or key == adding then
+                n = n + 1
+                local row = Row(n)
+                row.key = key
+                row.label:SetText(CallName(key))
+                row.sound:Select(name, name and CastAheadOptions.SoundLabel(name) or nil)
+                row.test:SetEnabled(name ~= nil and name ~= CastAheadConfig.SOUND_OFF)
+                row:Show()
+                off = off or name == CastAheadConfig.SOUND_OFF
+            end
+        end
+        for i = n + 1, #rows do rows[i]:Hide() end
+        local at = 28 + n * SOUND_ROW_H + (n > 0 and 4 or 0)
+        offNote:SetShown(off)
+        offNote:SetPoint("TOPLEFT", own, "TOPLEFT", 10, -at)
+        if off then at = at + offNote:GetStringHeight() + 6 end
+        local left = #SOUND_ROWS - n
+        rest:SetText(n == 0 and string.format("None. All %d calls play: %s.", left, PLAY_NAMES[mode])
+            or left == 0 and "Every call has its own sound."
+            or string.format("The other %d play: %s.", left, PLAY_NAMES[mode]))
+        rest:SetPoint("TOPLEFT", own, "TOPLEFT", 10, -at)
+        at = at + rest:GetStringHeight() + 8
+        add:SetPoint("TOPLEFT", own, "TOPLEFT", 10, -at)
+        add:SetEnabled(left > 0)
+        own:SetHeight(at + 22 + 10)
+    end)
+    panel:RegisterEvent("CVAR_UPDATE")
+    panel:SetScript("OnEvent", function()
+        if not panel:IsVisible() then return end
+        Refresh()
+        panel:Relayout()
+    end)
 end
 
 BUILDERS = { General = BuildGeneral, Sounds = BuildSounds, Features = BuildFeatures, Development = BuildDevelopment,

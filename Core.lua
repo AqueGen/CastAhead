@@ -480,36 +480,13 @@ local function Voice(advice, lead)
     return PlayClip(file, lead) or Speak(text)
 end
 
--- The player's own pick for this spell, else for this category, from
--- LibSharedMedia (every sound any installed addon registered); nil when left
--- on Voice. A spell pick counts only once the cast is that one spell.
-local function SpellSound(candidates)
-    local picks = CastAheadDB and CastAheadDB.spellSounds
-    if not (picks and candidates) then return nil end
-    local name
-    for _, row in ipairs(candidates) do
-        local pick = picks[row.spell]
-        if not pick or pick == "" or (name and pick ~= name) then return nil end
-        name = pick
-    end
-    return name
-end
-
-local function CustomSound(advice, candidates)
-    local name = SpellSound(candidates)
-        or CastAheadDB and CastAheadDB.sounds and CastAheadDB.sounds[advice.sound or advice.key]
-    if not name or name == "" then return nil end
-    local lsm = LibStub and LibStub("LibSharedMedia-3.0", true)
-    return lsm and lsm:Fetch("sound", name, true) or nil
-end
-
 -- A file the game can play on its own for a boss event, where the addon is
 -- never told the event happened: the player's pick when it is a file, else our clip.
 local function AdviceFile(advice)
     if not CastAheadConfig.Enabled("sound") then return nil end
-    local custom = CustomSound(advice)
-    if type(custom) == "string" then return custom end
-    if not (advice.file and CastAheadConfig.Enabled("voice")) then return nil end
+    local kind, media = CastAheadConfig.CallSound(advice)
+    if type(media) == "string" then return media end
+    if kind == "off" or not advice.file or CastAheadConfig.PlayMode() == "beep" then return nil end
     local lang = CastAheadDB and CastAheadDB.voiceLang or "en"
     return SOUND_ROOT .. lang .. "\\" .. advice.file .. ".ogg"
 end
@@ -525,18 +502,13 @@ local function Beep(advice)
     if kit then PlaySound(kit, CastAheadConfig.SoundChannel()) end
 end
 
--- One alert per call, either the voice or a sound. A sound picked for the
--- spell or its category replaces the voice; on Voice, the line is spoken
--- (`lead` = "tank buster soon" before the cast) and the stock beep stands in
--- only when nothing could speak. `voice` false skips speaking, for the
--- General switch and for previews of just the sound.
-local function Alert(advice, lead, candidates, voice)
-    local custom = CustomSound(advice, candidates)
-    if custom then
-        PlayMedia(custom)
-        return
-    end
-    if voice and Voice(advice, lead) then return end
+-- One alert per call, either the voice or a sound, as CastAheadConfig.SoundFor
+-- decides. The voice says "tank buster soon" with `lead`; the stock beep stands
+-- in when nothing could speak.
+local function Alert(advice, lead, kind, media)
+    if kind == "off" then return end
+    if kind == "sound" then PlayMedia(media) return end
+    if not advice or (kind ~= "beep" and Voice(advice, lead)) then return end
     Beep(advice)
 end
 
@@ -547,7 +519,7 @@ local function PlayAdviceSound(advice, lead, candidates)
     -- The heads-up is a number of seconds now; 0 means the player does not
     -- want it at all.
     if lead and CastAheadConfig.LeadFor(candidates) <= 0 and not CastAheadMatch.IsSave(advice) then return end
-    Alert(advice, lead, candidates, CastAheadConfig.Enabled("voice"))
+    Alert(advice, lead, CastAheadConfig.CallSound(advice, candidates))
 end
 
 local function KickTrace(unit, kind, state, candidates, spell, interruptible, advice)
@@ -576,7 +548,8 @@ local function KickTrace(unit, kind, state, candidates, spell, interruptible, ad
         reason = "skip:gate:focus-other"
     elseif FocusOnly() and focus == "secret" then
         reason = "skip:gate:focus-secret"
-    elseif not CastAheadConfig.Enabled("sound") or CastAheadConfig.AllMuted(candidates) then
+    elseif not CastAheadConfig.Enabled("sound") or CastAheadConfig.AllMuted(candidates)
+            or CastAheadConfig.CallSound(advice, candidates) == "off" then
         reason = "skip:sound-off"
     else
         reason = "played"
@@ -3271,23 +3244,14 @@ end
 
 
 -- The window's speaker buttons: hear a call exactly as it would play.
--- Deliberately ignores the sound/voice mute switches - an explicit click
--- wants to hear it. `voice` false plays it as the voice switch off would.
-function CastAheadCore.PreviewAdvice(advice, candidates, voice)
-    if advice then Alert(advice, nil, candidates, voice ~= false) end
+-- Deliberately ignores the Sound switch - an explicit click wants to hear it.
+function CastAheadCore.PreviewAdvice(advice, candidates)
+    if advice then Alert(advice, nil, CastAheadConfig.CallSound(advice, candidates)) end
 end
-CastAheadCore.PreviewSound = CastAheadCore.PreviewAdvice
 
--- One entry of the sound picker, before it is picked: a shared-media sound by
--- name, or the spoken call for the Voice entry.
+-- One entry of the sound picker, before it is picked.
 function CastAheadCore.PreviewMedia(name, advice)
-    if not name then
-        if advice and not Voice(advice) then Beep(advice) end
-        return
-    end
-    local lsm = LibStub and LibStub("LibSharedMedia-3.0", true)
-    local sound = lsm and lsm:Fetch("sound", name, true)
-    if sound then PlayMedia(sound) end
+    Alert(advice, nil, CastAheadConfig.SoundFor(name))
 end
 
 -- Test drive: /ca test (or the window's Test button). Runs a scripted
