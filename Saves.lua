@@ -49,7 +49,7 @@ local memo = {}
 function S.ListFor(spec) return store.ListFor(spec, "def") end
 function S.List() return store.List("def") end
 
--- The Guide and Saves pages can read any spec of any class without the
+-- The Guide pages can read any spec of any class without the
 -- player changing spec; calls and lists still follow the real one.
 local viewSpec, viewClass
 

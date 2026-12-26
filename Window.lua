@@ -76,9 +76,9 @@ W.NEWS = {
         .. "On: only your focus target gets kick calls. Other mobs get no kick calls. If you have no focus, every mob gets them.\n"
         .. "Off: every mob gets kick calls.\n\n"
         .. "- The addon is often silent on the first cast of a mob. It starts with the second cast.\n\n"
-        .. "Turn the focus switch on here, or later in General - Sound.",
+        .. "Turn the focus switch on here, or later in General.",
     button = "Turn it on", enable = "kickFocusOnly",
-    done = "kick calls only for your focus are on. Turn them off in /ca - General - Sound.",
+    done = "kick calls only for your focus are on. Turn them off in /ca - General.",
 }
 local notice
 
