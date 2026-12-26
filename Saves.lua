@@ -451,7 +451,8 @@ local NO_ROLE = "No specialization role - pick a spec to see your defensives."
 
 local function HitItem(r, when, off)
     return { kind = "hit", id = r.id, name = r.name, mob = r.mob ~= r.boss and r.mob or nil, say = r.say, buttons = r.buttons,
-             when = when, ep = r.ep, note = HitNote(r), heard = Heard(r.trigger), lead = r.lead, off = off }
+             when = when, ep = r.ep, note = HitNote(r), heard = Heard(r.trigger),
+             lead = r.trigger.bar and not r.window and r.lead or nil, off = off }
 end
 
 -- The guide pages are lists of items: "head" a boss or Trash, "hit" one hit with its call, "skip" a debuff that was

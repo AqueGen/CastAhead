@@ -63,7 +63,7 @@ end
 
 local NOTICE_W, NOTICE_PAD, NOTICE_ICON = 360, 14, 18
 local DEFENSIVES_OFF = {
-    text = "Defensive calls are now off by default, so they were switched off once for everyone, in dungeons and in raids.\n\nTurn them on in Defensives.",
+    text = "Defensive calls are now off by default, so they were switched off once for everyone, in dungeons and in raids.\n\nTurn them on in Defensives (dungeons) and Raid (raids).",
     button = "Open settings", page = "Defensives",
 }
 -- Shown once after an update, never on a new install. Only changes that

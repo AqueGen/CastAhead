@@ -745,14 +745,14 @@ do
     C_Timer = savedTimer
     check(#delays == 1 and delays[1] > 0, "the notice is shown once, a moment after the world loads")
     print = realPrint
-    check(#lines == 1 and lines[1]:find("CastAhead:|r defensive calls are now off by default. Turn them on in /ca - Defensives.", 1, true)
+    check(#lines == 1 and lines[1]:find("CastAhead:|r defensive calls are now off by default. Turn them on in Defensives (dungeons) and Raid (raids).", 1, true)
         and CastAheadDB.saveCallsNotice == nil, "the notice prints once and clears")
     do
         local body
         for _, fs in ipairs(noticeFrame and noticeFrame.fontStrings or {}) do
             if type(fs.value) == "string" and fs.value:find("Turn them on", 1, true) then body = fs.value end
         end
-        check(body and body:find("Turn them on in Defensives.", 1, true) and not body:find("General", 1, true),
+        check(body and body:find("Turn them on in Defensives (dungeons) and Raid (raids).", 1, true) and not body:find("General", 1, true),
             "the notice sends the user to Defensives, not General, got " .. tostring(body))
     end
     check(shows == 1 and noticeFrame and noticeFrame.shown and CastAheadDB.saveCallsNotice == nil,
@@ -3871,6 +3871,62 @@ do
         check(Fit(t1, d1, kick) == "t1 d1 kick", "three calls fit as they are")
         check(Fit(t1, d1, t2, d2, kick) == "d1 d2 kick", "the targeted twins go first, got " .. Fit(t1, d1, t2, d2, kick))
         check(Fit(t1, d1, kick, stun, aoe) == "kick stun aoe", "a named line never costs a kick or a stun its place")
+
+        ;(function()
+        reset()
+        table.insert(CastAheadData[1877], { spell = 1801, npc = 19, mob = "Kicker", name = "Heal", cast = 4.2, cd = { 22.0 },
+                                            first = 5.0, firstN = 20, offset = 0.0, kick = 1, cc = 0 })
+        CastAheadPriority[1801] = "KICK"
+        CastAheadCore.ReapplyData()
+        UnitShouldDisplaySpellTargetName = function(u) return u ~= "nameplate3" end
+        local three = { unit, "nameplate2", "nameplate3" }
+        local function Each(event) for _, u in ipairs(three) do fire(event, u) end end
+        enter()
+        for i = 2, 3 do
+            hostile[three[i]], combat[three[i]] = true, true
+            fire("NAME_PLATE_UNIT_ADDED", three[i])
+        end
+        Each("UNIT_SPELLCAST_START")
+        advance(3.0)
+        fire("UNIT_SPELLCAST_STOP", three[1])
+        fire("UNIT_SPELLCAST_STOP", three[2])
+        advance(1.2)
+        fire("UNIT_SPELLCAST_STOP", three[3])
+        advance(16.8)
+        advance(1.5)
+        Each("UNIT_SPELLCAST_START")
+        advance(0.1)
+        local block
+        for _, f in ipairs(allFrames) do block = block or f.shown and type(rawget(f, "lines")) == "table" and f.lines[1].shown and f end
+        local said = {}
+        for i, l in ipairs(block and block.lines or {}) do said[i] = l.shown and l.timeValue:match("^%a+") .. " " .. l.target.value or "-" end
+        said = table.concat(said, ", ")
+        check(said == "Defensive on Thrall, Defensive on Thrall, Kick ", "two targeted casts leave a place for the kick that ends last, got " .. said)
+        local wide
+        if block then block.lines[1].target.SetWidth = function(_, w) wide = w end end
+        CastAheadDB.centerTextScale = 200
+        advance(0.1)
+        check(wide == 300, "the name's field grows with the text size, got " .. tostring(wide))
+        CastAheadDB.centerTextScale = 50
+        advance(0.1)
+        check(wide == 150, "and never gets narrower than at 100%, got " .. tostring(wide))
+        CastAheadDB.centerTextScale = nil
+        local savedPrint = print
+        print = function() end
+        CastAheadCore.MoveCenter()
+        local left = block and block.lines[1].target.value
+        CastAheadCore.MoveCenter()
+        print = savedPrint
+        check(left == "", "/ca move: the sample line carries no target name, got " .. tostring(left))
+        Each("UNIT_SPELLCAST_STOP")
+        for i = 2, 3 do
+            fire("NAME_PLATE_UNIT_REMOVED", three[i])
+            hostile[three[i]], combat[three[i]] = nil, nil
+        end
+        table.remove(CastAheadData[1877])
+        CastAheadPriority[1801] = nil
+        CastAheadCore.ReapplyData()
+        end)()
         GetBuildInfo, issecretvalue, UnitSpellTargetName = savedBuild, savedSecret, savedName
         UnitShouldDisplaySpellTargetName = savedShown
         for _, f in ipairs(allFrames) do f.SetAlpha, f.SetAlphaFromBoolean = nil, nil end
@@ -4364,6 +4420,16 @@ do
     local text = GuideText(guide)
     check(guide[1].text == "Boss: Abe" and text:find("\nhead Boss: Boss A\n", 1, true) and text:find("\nhead Trash\n", 1, true),
         "the guide groups bosses by name, then trash")
+    do
+        local leads, wrong = {}, {}
+        for _, item in ipairs(guide) do
+            if item.kind == "hit" then
+                if item.lead then leads[item.id] = item.lead end
+                if item.lead and not item.heard:find("boss timer", 1, true) then wrong[#wrong + 1] = item.id .. " " .. item.heard end
+            end
+        end
+        check(leads[801] == 2.0 and #wrong == 0, "only a hit called by the boss timer says how early, got " .. tostring(leads[801]) .. " " .. table.concat(wrong, ","))
+    end
     check(not text:find("Burst", 1, true), "the dungeon guide has no Burst section while burst windows are off")
     do
         local savedBurst, raidMode, bursts = CastAheadBurstWindows, CastAheadDB.raidMode, CastAheadDB.burstCalls
@@ -4823,7 +4889,11 @@ do
     CastAheadBossWindows[1243569].TANK.last = 15.0
     CastAheadSaveButtons = { [265] = { def = { 9001 } } }
     CastAheadSaves.Refresh()
-    guide = GuideText(CastAheadSaves.Guide(9825))
+    guide = CastAheadSaves.Guide(9825)
+    for _, item in ipairs(guide) do
+        check(item.note == nil or not item.note:find("the call comes", 1, true) or item.lead == nil, "a hit whose note gives the call time has no second one")
+    end
+    guide = GuideText(guide)
     check(guide:find("(4 s) covers the main hit", 1, true) ~= nil and guide:find("the call comes 3.5 s before it", 1, true) ~= nil,
         "a short save covers only the main hit: " .. guide)
     CastAheadBossDelays, CastAheadBossWindows, CastAheadSaveDurations = nil, nil, nil
@@ -6791,6 +6861,58 @@ do
         end
         GuideCase("Guide", "Turn on defensive calls", {}, "Defensive calls are off.")
         GuideCase("RaidGuide", "Turn on raid defensive calls", { raidMode = true }, "Raid defensive calls are off.")
+
+        do
+            local savedGuide, savedTip, tip = CastAheadSaves.RaidGuide, GameTooltip, {}
+            CastAheadSaves.RaidGuide = function()
+                return { { kind = "head", text = "Boss: Abe" },
+                         { kind = "hit", id = 1, name = "Timed", say = "defensive", buttons = {}, heard = "boss timer", lead = 2.5 },
+                         { kind = "hit", id = 2, name = "Silent", say = "defensive", buttons = {}, heard = "not heard" },
+                         { kind = "skip", id = 3, name = "Light", text = "no call" }, { kind = "skip", id = 4, name = "Late", text = "no call" } }
+            end
+            CastAheadDB = { raidMode = true, raidSaves = true }
+            CastAheadUI.RefreshTabs()
+            local sized = {}
+            for _, frame in ipairs(allFrames) do
+                if frame.kind == "Button" and not rawget(frame, "GetHeight") then
+                    frame.GetHeight = function() return 22 end
+                    sized[#sized + 1] = frame
+                end
+            end
+            CastAheadWindow.Show("RaidGuide")
+            Prep()
+            CastAheadUI.RefreshSaves()
+            local function Row(name)
+                for _, frame in ipairs(allFrames) do
+                    local item = frame.kind == "Button" and rawget(frame, "item")
+                    if frame.shown and item and item.name == name then return frame end
+                end
+            end
+            local function Tip(name)
+                tip = {}
+                local row = Row(name)
+                row.handlers.OnEnter(row)
+                return table.concat(tip, "; ")
+            end
+            GameTooltip = setmetatable({ AddLine = function(_, line) tip[#tip + 1] = line end }, { __index = function() return function() end end })
+            check(Tip("Timed") == "Heard by: boss timer; Called 2.5 s before the hit", "the tooltip says how early a timed call comes, got " .. Tip("Timed"))
+            check(Tip("Silent") == "Heard by: not heard", "the tooltip of a hit nothing calls has no call time, got " .. Tip("Silent"))
+            GameTooltip = savedTip
+            local more
+            for _, frame in ipairs(allFrames) do
+                if frame.shown and rawget(frame, "buttonText") == "Show 2 without a call" then more = frame end
+            end
+            check(more and not Row("Light") and not Row("Late"), "Raid Guide hides the debuffs without a call at first")
+            if more then
+                more.handlers.OnClick(more)
+                check(Row("Light") and Row("Late") and more.buttonText == "Hide 2 without a call", "one click shows them")
+                more.handlers.OnClick(more)
+                check(not Row("Light") and not Row("Late") and more.buttonText == "Show 2 without a call", "a second click hides them again")
+            end
+            CastAheadSaves.RaidGuide = savedGuide
+            for _, frame in ipairs(sized) do frame.GetHeight = nil end
+            f:Hide()
+        end
 
         do
             local counts, wrong = {}, {}

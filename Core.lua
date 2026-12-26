@@ -2422,7 +2422,7 @@ frame:SetScript("OnEvent", function(_, event, unit, arg2, arg3, arg4)
     if event == "PLAYER_LOGIN" then
         if CastAheadBossAdapter then CastAheadBossAdapter.Connect() end
         if CastAheadDB and CastAheadDB.saveCallsNotice then
-            print("|cff33ff99CastAhead:|r defensive calls are now off by default. Turn them on in /ca - Defensives.")
+            print("|cff33ff99CastAhead:|r defensive calls are now off by default. Turn them on in Defensives (dungeons) and Raid (raids).")
             CastAheadDB.saveCallsNotice = nil
             noticePending = true
         elseif not noticePending then
@@ -2739,6 +2739,7 @@ function CastAheadCore.ApplyCenterTextScale(f)
         for i = 1, #f.lines do
             f.lines[i].text:SetFont(FONT, math.max(10, math.floor(28 * textScale + 0.5)), "OUTLINE")
             f.lines[i].target:SetFont(FONT, math.max(10, math.floor(20 * textScale + 0.5)), "OUTLINE")
+            f.lines[i].target:SetWidth(math.max(150, 150 * textScale))
         end
     end
 end
