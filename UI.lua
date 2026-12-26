@@ -1,6 +1,6 @@
 -- Copyright (c) 2026 AqueGen. All rights reserved. See LICENSE.
 local testButton
-local DUNGEON_PAGES = { Casts = true, Saves = true, Guide = true, RaidGuide = true, RaidSaves = true }
+local DUNGEON_PAGES = { Casts = true, Guide = true, RaidGuide = true }
 
 -- Stored as nil when on, false when off, so a fresh profile defaults to on.
 local function SetOption(key, enabled)
@@ -52,7 +52,6 @@ function CastAheadUI.RefreshTabs()
     local raid = CastAheadConfig.Get("raidMode") == true
     CastAheadWindow.SetMenuShown("Features", true)
     CastAheadWindow.SetMenuShown("RaidGuide", raid)
-    CastAheadWindow.SetMenuShown("RaidSaves", raid)
 end
 
 -- Opens the window if it is closed, then selects a page. Used by the slash

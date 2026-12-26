@@ -1,107 +1,126 @@
 -- Copyright (c) 2026 AqueGen. All rights reserved. See LICENSE.
-local ROW_HEIGHT = 24
-local HEADER_HEIGHT = 18
-local COLUMN_GAP = 4
-local MAX_SAVE_ICONS = 5
-local TRIGGER_WORDS = { { "cast", "cast" }, { "bar", "boss timer" }, { "debuff", "debuff" } }
-
-local SAVE_COLUMNS = {
-    { key = "buttons", header = "Buttons", width = MAX_SAVE_ICONS * 18 },
-    { key = "name", header = "Hit", width = 160,
-      text = function(s)
-          local icon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(s.id)
-          return icon and ("|T" .. icon .. ":16|t " .. s.name) or s.name
-      end },
-    { key = "mob", header = "Mob", width = 150,
-      text = function(s) return "|cff9999ff" .. (s.mob or "?") .. "|r" end },
-    { key = "trigger", header = "Heard by", width = 130,
-      text = function(s)
-          local words = {}
-          for _, w in ipairs(TRIGGER_WORDS) do
-              if s.trigger[w[1]] then words[#words + 1] = w[2] end
-          end
-          return #words > 0 and table.concat(words, ", ") or "|cff777777not heard|r"
-      end },
-    { key = "lead", header = "Lead", width = 70, justify = "RIGHT",
-      text = function(s) return s.lead and string.format("%.1fs", s.lead) or "-" end },
-    { key = "ep", header = "Damage at +20", width = 90, justify = "RIGHT",
-      text = function(s) return s.ep and (s.ep .. "%") or "-" end },
-    { key = "wins", header = "", width = 110,
-      text = function(s)
-          local advice = s.wins and CastAheadMatch.ADVICE[s.wins]
-          return advice and ("|cff777777says|r " .. advice.label) or ""
-      end },
-}
-
-local SAVE_WIDTH = 0
-for _, column in ipairs(SAVE_COLUMNS) do
-    column.x = SAVE_WIDTH
-    SAVE_WIDTH = SAVE_WIDTH + column.width + COLUMN_GAP
-end
-
+local GAP, PAD, HEADER_HEIGHT, TEXT_H = 8, 5, 18, 14
+local MAX_SAVE_ICONS, ICON, SAY_W = 5, 18, 76
+local PRESS_W, HEALTH_W = SAY_W + MAX_SAVE_ICONS * (ICON + 2), 78
+local HIT_MIN, HIT_MAX, WHEN_MIN = 160, 280, 140
+local MIN_WIDTH = HIT_MIN + PRESS_W + WHEN_MIN + HEALTH_W + 3 * GAP
+local MUTED = "|cffaaaaaa"
 local ROLE_NAMES = { DAMAGER = "Damage", HEALER = "Healer", TANK = "Tank" }
 
-local function CreateSaveRow(parent, index)
-    local row = CreateFrame("Button", nil, parent)
-    row:SetSize(SAVE_WIDTH, ROW_HEIGHT)
-    row:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -(index - 1) * ROW_HEIGHT)
-    row.cells, row.icons, row.iconHits = {}, {}, {}
-    for _, column in ipairs(SAVE_COLUMNS) do
-        if column.key == "buttons" then
-            for j = 1, MAX_SAVE_ICONS do
-                local hit = CreateFrame("Button", nil, row)
-                hit:SetSize(16, 16)
-                hit:SetPoint("LEFT", row, "LEFT", column.x + (j - 1) * 18, 0)
-                hit:SetScript("OnEnter", function(self)
-                    local e = self.entry
-                    if not e then return end
-                    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                    if e.kind == "item" and e.id then
-                        GameTooltip:SetItemByID(e.id)
-                    else
-                        GameTooltip:SetSpellByID(e.kind == "item" and e.use or e.id)
-                    end
-                    GameTooltip:Show()
-                end)
-                hit:SetScript("OnLeave", GameTooltip_Hide)
-                local icon = hit:CreateTexture(nil, "ARTWORK")
-                icon:SetAllPoints()
-                icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-                row.icons[j], row.iconHits[j] = icon, hit
-            end
-        else
-            local text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            text:SetPoint("LEFT", row, "LEFT", column.x, 0)
-            text:SetWidth(column.width)
-            text:SetJustifyH(column.justify or "LEFT")
-            text:SetWordWrap(false)
-            row.cells[column.key] = text
-        end
+local function Columns(width)
+    local hit = math.max(HIT_MIN, math.min(HIT_MAX, math.floor(width * 0.3)))
+    local press = hit + GAP
+    local when = press + PRESS_W + GAP
+    return { hit = { 0, hit }, press = { press, PRESS_W }, when = { when, width - HEALTH_W - GAP - when },
+             health = { width - HEALTH_W, HEALTH_W } }
+end
+
+local function SpellIcon(id)
+    local icon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)
+    return icon and ("|T" .. icon .. ":16|t ") or ""
+end
+
+local function Text(parent, font)
+    local fs = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlightSmall")
+    fs:SetJustifyH("LEFT")
+    fs:SetJustifyV("TOP")
+    return fs
+end
+
+local function ButtonTip(self)
+    local e = self.entry
+    if not e then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    if e.kind == "item" and e.id then
+        GameTooltip:SetItemByID(e.id)
+    else
+        GameTooltip:SetSpellByID(e.kind == "item" and e.use or e.id)
     end
-    row.group = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    row.group:SetPoint("LEFT", row, "LEFT", 0, 0)
-    row:SetScript("OnEnter", function(self)
-        if not self.save then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetSpellByID(self.save.id)
-        GameTooltip:Show()
-    end)
+    GameTooltip:Show()
+end
+
+local function HitTip(self)
+    local item = self.item
+    if not (item and item.id) then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetSpellByID(item.id)
+    if item.heard then GameTooltip:AddLine("Heard by: " .. item.heard, 0.7, 0.7, 0.7) end
+    if item.lead then GameTooltip:AddLine(string.format("Called %.1f s before the hit", item.lead), 0.7, 0.7, 0.7) end
+    GameTooltip:Show()
+end
+
+local function CreateRow(parent)
+    local row = CreateFrame("Button", nil, parent)
+    row.name, row.say, row.when, row.health = Text(row), Text(row), Text(row), Text(row)
+    row.name:SetWordWrap(false)
+    row.health:SetJustifyH("RIGHT")
+    row.head, row.note = Text(row, "GameFontNormal"), Text(row)
+    row.note:SetTextColor(unpack(CastAheadWindow.THEME.muted))
+    row.icons, row.iconHits = {}, {}
+    for j = 1, MAX_SAVE_ICONS do
+        local hit = CreateFrame("Button", nil, row)
+        hit:SetSize(ICON, ICON)
+        hit:SetScript("OnEnter", ButtonTip)
+        hit:SetScript("OnLeave", GameTooltip_Hide)
+        local icon = hit:CreateTexture(nil, "ARTWORK")
+        icon:SetAllPoints()
+        icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        row.icons[j], row.iconHits[j] = icon, hit
+    end
+    row.rule = row:CreateTexture(nil, "BACKGROUND")
+    row.rule:SetPoint("BOTTOMLEFT")
+    row.rule:SetPoint("BOTTOMRIGHT")
+    row.rule:SetHeight(1)
+    row.rule:SetColorTexture(1, 1, 1, 0.06)
+    row:SetScript("OnEnter", HitTip)
     row:SetScript("OnLeave", GameTooltip_Hide)
     return row
 end
 
-local NOTE_H = 30
+local function Place(row, fs, text, x, y, width)
+    fs:SetText(text or "")
+    fs:SetShown(text ~= nil)
+    if not text then return 0 end
+    fs:ClearAllPoints()
+    fs:SetPoint("TOPLEFT", row, "TOPLEFT", x, -y)
+    fs:SetWidth(width)
+    return fs:GetStringHeight()
+end
 
-local function EpNote(host, y, text)
-    if not CastAheadSaves then return 0 end
-    local note = host:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    note:SetPoint("TOPLEFT", host, "TOPLEFT", 4, -y)
-    note:SetPoint("TOPRIGHT", host, "TOPRIGHT", -4, -y)
-    note:SetHeight(NOTE_H)
-    note:SetJustifyH("LEFT")
-    note:SetJustifyV("TOP")
-    note:SetText(text or CastAheadSaves.EP_NOTE)
-    return NOTE_H
+-- Fills the row and returns its height.
+local function PaintRow(row, item, width, columns)
+    row.item = item
+    local hit, head = item.kind == "hit", item.kind == "head"
+    local buttons = hit and item.buttons or {}
+    local name = (hit or item.kind == "skip") and SpellIcon(item.id) .. item.name or nil
+    if name and item.mob then name = name .. "  |cff9999ff" .. item.mob .. "|r" end
+    local say = item.say
+    if hit and #buttons == 0 then say = say .. "\n" .. MUTED .. "no button in your list|r" end
+    for j = 1, MAX_SAVE_ICONS do
+        local b = buttons[j]
+        row.icons[j]:SetTexture(b and b.icon or nil)
+        row.icons[j]:SetDesaturated(not (b and b.available))
+        row.icons[j]:SetAlpha(b and b.available and 1 or 0.4)
+        row.iconHits[j].entry = b
+        row.iconHits[j]:SetShown(b ~= nil and b.icon ~= nil)
+        row.iconHits[j]:SetPoint("TOPLEFT", row, "TOPLEFT", columns.press[1] + SAY_W + (j - 1) * (ICON + 2), -PAD + 2)
+    end
+    row.rule:SetShown(hit)
+    row:SetAlpha(item.off and 0.45 or 1)
+    local tall = TEXT_H
+    tall = math.max(tall, Place(row, row.name, name, 0, PAD, hit and columns.hit[2] or width))
+    tall = math.max(tall, Place(row, row.say, hit and say or nil, columns.press[1], PAD, #buttons == 0 and PRESS_W or SAY_W))
+    tall = math.max(tall, Place(row, row.when, hit and (item.when or "-") or nil, columns.when[1], PAD, columns.when[2]))
+    Place(row, row.health, hit and (item.ep and item.ep .. "%" or "-") or nil, columns.health[1], PAD, columns.health[2])
+    local title = head and item.text or item.kind == "burst" and "|cff8fb8ff" .. item.text .. "|r" or nil
+    Place(row, row.head, title, 0, head and 12 or PAD, width)
+    if title then
+        row.note:Hide()
+        return head and 32 or 22
+    end
+    if not hit and item.kind ~= "skip" then return Place(row, row.note, item.text, 10, 2, width - 10) + 4 end
+    local note = Place(row, row.note, hit and item.note or item.kind == "skip" and item.text or nil, 21, PAD + tall + 2, width - 21)
+    return PAD + tall + (note > 0 and note + 2 or 0) + PAD
 end
 
 local RESTART = "Restart the game to finish the CastAhead update - defensive calls are off until then."
@@ -146,10 +165,11 @@ local function Banner(host, key, offText, onText)
     return banner
 end
 
--- One Saves page: a table of the save rows for the picked place (a dungeon, or a raid difficulty).
--- headers renames columns and note replaces the damage note where the dungeon wording does not fit.
-local function SavesPage(rowsFor, callsOn, key, offText, headers, note)
-    local host, rows, parent, side, tbl, top, banner = nil, {}, nil, nil, nil, 0, nil
+-- One Guide page: every hit of the picked place with its call, under the class and spec bar.
+-- `itemsFor` returns the items (see Saves.lua), `notes` the lines under the table.
+local function GuidePage(itemsFor, callsOn, key, offText, health, notes)
+    local host, side, tbl, banner, header, more, foot
+    local rows, top, laidOut, showSkips = {}, 0, nil, false
     local function Refresh()
         if not (host and host:IsVisible()) then return end
         if not CastAheadSaves then
@@ -157,62 +177,58 @@ local function SavesPage(rowsFor, callsOn, key, offText, headers, note)
             CastAheadWindow.SetFooter(RESTART)
             return
         end
-        local saves = rowsFor()
-        local items, group = {}, nil
-        for _, s in ipairs(saves) do
-            if s.boss ~= group then
-                group = s.boss
-                items[#items + 1] = { header = s.boss ~= "" and ("Boss: " .. s.boss) or "Trash" }
-            end
-            items[#items + 1] = s
+        local y = top + banner.Paint(callsOn())
+        local width = math.max(MIN_WIDTH, (host:GetWidth() or 0) - 4)
+        local columns = Columns(width)
+        local shown, skips, hits = {}, 0, 0
+        for _, item in ipairs(itemsFor()) do
+            if item.kind == "skip" then skips = skips + 1 end
+            if item.kind == "hit" then hits = hits + 1 end
+            if item.kind ~= "skip" or showSkips then shown[#shown + 1] = item end
         end
-
-        for i = 1, math.max(#items, #rows) do
-            local item = items[i]
-            if item and not rows[i] then rows[i] = CreateSaveRow(parent, i) end
-            local row = rows[i]
+        more:SetShown(skips > 0)
+        if skips > 0 then
+            more:SetText((showSkips and "Hide " or "Show ") .. skips .. " without a call")
+            more:ClearAllPoints()
+            more:SetPoint("TOPLEFT", host, "TOPLEFT", 0, -y)
+            y = y + more:GetHeight() + 8
+        end
+        side:SetPoint("TOPLEFT", host, "TOPLEFT", 4, -y)
+        side:SetPoint("TOPRIGHT", host, "TOPRIGHT", 0, -y)
+        tbl:SetWidth(width)
+        for name, label in pairs(header) do
+            label:ClearAllPoints()
+            label:SetPoint("TOPLEFT", tbl, "TOPLEFT", columns[name][1], 0)
+            label:SetWidth(columns[name][2])
+        end
+        local tall = HEADER_HEIGHT + 2
+        for i = 1, math.max(#shown, #rows) do
+            rows[i] = rows[i] or CreateRow(tbl)
+            local row, item = rows[i], shown[i]
+            row:SetShown(item ~= nil)
             if item then
-                local save = not item.header and item or nil
-                row.save = save
-                row.group:SetText(item.header or "")
-                for _, column in ipairs(SAVE_COLUMNS) do
-                    local cell = row.cells[column.key]
-                    if cell then cell:SetText(save and column.text(save) or "") end
-                end
-                for j = 1, #row.icons do
-                    local button = save and save.buttons[j]
-                    row.icons[j]:SetTexture(button and button.icon or nil)
-                    row.icons[j]:SetShown(button and button.icon ~= nil or false)
-                    row.icons[j]:SetDesaturated(not (button and button.available))
-                    row.icons[j]:SetAlpha(button and button.available and 1 or 0.4)
-                    row.iconHits[j].entry = button or nil
-                    row.iconHits[j]:SetShown(button ~= nil and button.icon ~= nil)
-                end
-                row:Show()
+                row:SetPoint("TOPLEFT", tbl, "TOPLEFT", 0, -tall)
+                row:SetWidth(width)
+                local height = PaintRow(row, item, width, columns)
+                row:SetHeight(height)
+                tall = tall + height
             else
-                row.save = nil
-                row:Hide()
+                row.item = nil
             end
         end
-        local on = callsOn()
-        local bannerHeight = banner.Paint(on)
-        side:SetPoint("TOPLEFT", host, "TOPLEFT", 0, -(top + bannerHeight))
-        side:SetPoint("TOPRIGHT", host, "TOPRIGHT", 0, -(top + bannerHeight))
-        tbl:SetAlpha(on and 1 or 0.35)
-        local rowsHeight = math.max(#items, 1) * ROW_HEIGHT
-        parent:SetHeight(rowsHeight)
-        tbl:SetHeight(HEADER_HEIGHT + 4 + rowsHeight)
-        side:SetHeight(HEADER_HEIGHT + 4 + rowsHeight)
-        host:SetHeight(top + bannerHeight + HEADER_HEIGHT + 4 + rowsHeight)
+        tbl:SetHeight(tall)
+        side:SetHeight(tall)
+        foot:SetText(table.concat(notes(), "\n"))
+        foot:SetPoint("TOPLEFT", host, "TOPLEFT", 4, -(y + tall + 14))
+        foot:SetWidth(math.max((host:GetWidth() or 0) - 8, 1))
+        host:SetHeight(y + tall + 14 + foot:GetStringHeight() + 8)
 
         local S = CastAheadSaves
-        local role, own = S.ViewRole(), S.ViewSpecID() == S.SpecID()
-        local line
-        if not role then
-            line = "No specialization role - pick a spec to see your saves."
-        else
-            line = "Role: " .. (ROLE_NAMES[role] or role) .. (own and "." or " - another spec's list, cooldowns not shown.")
-            if #saves == 0 then line = "Nothing here calls a defensive for this role. " .. line end
+        local role = S.ViewRole()
+        local line = "No specialization role - pick a spec to see your defensives."
+        if role then
+            line = "Role: " .. (ROLE_NAMES[role] or role) .. (S.ViewSpecID() == S.SpecID() and "." or " - another spec's list, cooldowns not shown.")
+            if hits == 0 then line = "Nothing here calls a defensive for this role. " .. line end
         end
         CastAheadWindow.SetFooter(line)
         CastAheadWindow.SideHint(side, tbl)
@@ -220,102 +236,55 @@ local function SavesPage(rowsFor, callsOn, key, offText, headers, note)
     end
     local function Build(h)
         host = h
-        top = CastAheadWindow.SpecBar(host, 0, 0, function() CastAheadUI.RefreshSaves() end)
-        top = top + EpNote(host, top, note)
+        top = CastAheadWindow.SpecBar(host, 0, 0, function() CastAheadUI.RefreshSaves() end) + 6
         banner = Banner(host, key, offText, BANNER_ON)
         banner:SetPoint("TOPLEFT", host, "TOPLEFT", 0, -top)
         banner:SetPoint("TOPRIGHT", host, "TOPRIGHT", 0, -top)
-        host:SetScript("OnShow", banner.Reset)
-        side, tbl = CastAheadWindow.SideScroll(host, top)
-        tbl:SetWidth(SAVE_WIDTH)
-        local header = CreateFrame("Frame", nil, tbl)
-        header:SetSize(SAVE_WIDTH, HEADER_HEIGHT)
-        header:SetPoint("TOPLEFT", tbl, "TOPLEFT", 0, 0)
-        for _, column in ipairs(SAVE_COLUMNS) do
-            local label = header:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            label:SetSize(column.width, HEADER_HEIGHT)
-            label:SetPoint("TOPLEFT", header, "TOPLEFT", column.x, 0)
-            label:SetText("|cffaaaaaa" .. (headers and headers[column.key] or column.header) .. "|r")
-        end
-        local rule = header:CreateTexture(nil, "ARTWORK")
-        rule:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -1)
-        rule:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, -1)
-        rule:SetHeight(1)
-        rule:SetColorTexture(1, 1, 1, 0.25)
-        parent = CreateFrame("Frame", nil, tbl)
-        parent:SetSize(SAVE_WIDTH, 1)
-        parent:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
-    end
-    return Build, Refresh
-end
-
--- One Guide page: the text for the picked place, under the class and spec bar.
-local function GuidePage(textFor, callsOn, key, offText)
-    local host, text, top, banner = nil, nil, 0, nil
-    local function Refresh()
-        if not (host and host:IsVisible()) then return end
-        local bannerHeight = 0
-        if CastAheadSaves then
-            bannerHeight = banner.Paint(callsOn())
-        else
-            banner:Hide()
-        end
-        text:SetPoint("TOPLEFT", host, "TOPLEFT", 4, -(top + bannerHeight + 4))
-        text:SetText(CastAheadSaves and textFor() or RESTART)
-        host:SetHeight(top + bannerHeight + text:GetStringHeight() + 8)
-        CastAheadWindow.PaintSpecBars()
-    end
-    local function Build(h)
-        host = h
-        top = CastAheadWindow.SpecBar(host, 0, 0, function() CastAheadUI.RefreshSaves() end)
-        banner = Banner(host, key, offText, BANNER_ON)
-        banner:SetPoint("TOPLEFT", host, "TOPLEFT", 0, -top)
-        banner:SetPoint("TOPRIGHT", host, "TOPRIGHT", 0, -top)
-        host:SetScript("OnShow", banner.Reset)
-        text = host:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        text:SetPoint("TOPLEFT", host, "TOPLEFT", 4, -(top + 4))
-        text:SetWidth(math.max((host:GetWidth() or 0) - 8, 1))
-        text:SetJustifyH("LEFT")
-        text:SetSpacing(3)
-        host:SetScript("OnSizeChanged", function(_, width)
-            text:SetWidth(width - 8)
+        more = CastAheadWindow.Button(host, "", 170)
+        more:Hide()
+        more:SetScript("OnClick", function()
+            showSkips = not showSkips
             Refresh()
         end)
-        host:SetHyperlinksEnabled(true)
-        host:SetScript("OnHyperlinkEnter", function(self, link)
-            GameTooltip:SetOwner(self, "ANCHOR_CURSOR_RIGHT")
-            GameTooltip:SetHyperlink(link)
-            GameTooltip:Show()
+        host:SetScript("OnShow", banner.Reset)
+        side, tbl = CastAheadWindow.SideScroll(host, top)
+        header = {}
+        for name, label in pairs({ hit = "Hit", press = "Press", when = "When", health = health }) do
+            header[name] = Text(tbl)
+            header[name]:SetText(MUTED .. label .. "|r")
+            header[name]:SetWordWrap(false)
+        end
+        header.health:SetJustifyH("RIGHT")
+        local rule = tbl:CreateTexture(nil, "ARTWORK")
+        rule:SetPoint("TOPLEFT", tbl, "TOPLEFT", 0, -HEADER_HEIGHT)
+        rule:SetPoint("TOPRIGHT", tbl, "TOPRIGHT", 0, -HEADER_HEIGHT)
+        rule:SetHeight(1)
+        rule:SetColorTexture(1, 1, 1, 0.25)
+        foot = Text(host)
+        foot:SetSpacing(3)
+        foot:SetTextColor(unpack(CastAheadWindow.THEME.muted))
+        host:HookScript("OnSizeChanged", function(_, width)
+            if width == laidOut then return end
+            laidOut = width
+            Refresh()
         end)
-        host:SetScript("OnHyperlinkLeave", GameTooltip_Hide)
     end
     return Build, Refresh
 end
 
-local BuildGuide, RefreshGuide = GuidePage(function()
-    return CastAheadSaves.GuideText(CastAheadWindow.Dungeon())
-        or (CastAheadSaves.ViewRole() and "Nothing in this dungeon calls a defensive for this role."
-            or "No specialization role - pick a spec to see your guide.")
-end, function() return CastAheadConfig.DungeonSaves() end, "saveCalls", "Defensive calls are off.")
-local BuildRaidGuide, RefreshRaidGuide = GuidePage(function()
-    return CastAheadSaves.RaidGuideText(CastAheadWindow.RaidDifficulty())
-end, function() return CastAheadConfig.RaidSaves() end, "raidSaves", "Raid defensive calls are off.")
-local BuildSaves, RefreshSaves = SavesPage(function()
-    return CastAheadSaves.ViewRows and CastAheadSaves.ViewRows(CastAheadWindow.Dungeon()) or {}
-end, function() return CastAheadConfig.DungeonSaves() end, "saveCalls", "Defensive calls are off.")
-local BuildRaidSaves, RefreshRaidSaves = SavesPage(function()
-    return CastAheadSaves.ViewRaidRows and CastAheadSaves.ViewRaidRows(CastAheadWindow.RaidDifficulty()) or {}
-end, function() return CastAheadConfig.RaidSaves() end, "raidSaves", "Raid defensive calls are off.", { lead = "After it lands", ep = "Damage" },
-    CastAheadSaves and (CastAheadSaves.RAID_EP_NOTE .. " After it lands: seconds from the debuff landing to the call."))
+local BuildGuide, RefreshGuide = GuidePage(function() return CastAheadSaves.Guide(CastAheadWindow.Dungeon()) end,
+    function() return CastAheadConfig.DungeonSaves() end, "saveCalls", "Defensive calls are off.", "Health at +20",
+    function()
+        return { CastAheadSaves.EP_NOTE, CastAheadConfig.BurstCalls() and CastAheadSaves.BURST_CAVEAT or nil }
+    end)
+local BuildRaidGuide, RefreshRaidGuide = GuidePage(function() return CastAheadSaves.RaidGuide(CastAheadWindow.RaidDifficulty()) end,
+    function() return CastAheadConfig.RaidSaves() end, "raidSaves", "Raid defensive calls are off.", "Health in 8 s",
+    function() return { CastAheadSaves.RAID_EP_NOTE, CastAheadSaves.RAID_CAVEAT } end)
 
 function CastAheadUI.RefreshSaves()
-    RefreshSaves()
     RefreshGuide()
-    RefreshRaidSaves()
     RefreshRaidGuide()
 end
 
 CastAheadWindow.Register("Guide", "Dungeon", BuildGuide, RefreshGuide, "Casts")
-CastAheadWindow.Register("Saves", "Dungeon", BuildSaves, RefreshSaves, "Casts")
 CastAheadWindow.Register("RaidGuide", "Raid", BuildRaidGuide, RefreshRaidGuide, nil, nil, "Guide")
-CastAheadWindow.Register("RaidSaves", "Raid", BuildRaidSaves, RefreshRaidSaves, nil, nil, "Saves")

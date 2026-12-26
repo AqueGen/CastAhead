@@ -34,7 +34,7 @@ W.FLAT = FLAT
 local RAID_DIFFICULTIES = { { 14, "Normal" }, { 15, "Heroic" }, { 16, "Mythic" } }
 local RAID_DEFAULT = 15
 -- Pages from older versions, so a saved page name still opens something.
-local MOVED = { Bursts = "RaidGuide", RaidDefensives = "RaidGuide", Defensives = "Features" }
+local MOVED = { Saves = "Guide", RaidSaves = "RaidGuide", Bursts = "RaidGuide", RaidDefensives = "RaidGuide", Defensives = "Features" }
 
 local frame, titleBar, titleAnchor, scaleDrop, menu, content, grid, raidGrid, scroll, footerText, footerHint
 local pages, order, headers, dungeonButtons, raidButtons = {}, {}, {}, {}, {}
@@ -579,9 +579,18 @@ function W.Register(name, group, build, refresh, before, ownBar, label)
     end
 end
 
+local function FirstShown(group)
+    for _, p in ipairs(order) do
+        if p.group == group and p.shown then return p.name end
+    end
+    if group ~= "Settings" then return FirstShown("Settings") end
+end
+
 function W.Show(name)
-    local page = pages[name]
+    local page = pages[MOVED[name] or name]
+    if page and not page.shown then page = pages[FirstShown(page.group)] end
     if not page then return end
+    name = page.name
     if not frame then Build() end
     frame:Show()
     current = name
@@ -618,23 +627,14 @@ function W.Show(name)
     page.refresh()
 end
 
-local function FirstShown(group)
-    for _, p in ipairs(order) do
-        if p.group == group and p.shown then return p.name end
-    end
-    if group ~= "Settings" then return FirstShown("Settings") end
-end
-
 function W.Toggle()
     if frame and frame:IsShown() then
         frame:Hide()
         return
     end
-    local savedName = CastAheadDB and CastAheadDB.window and CastAheadDB.window.page
-    local saved = pages[MOVED[savedName] or savedName]
-    local name = saved and (saved.shown and saved.name or FirstShown(saved.group))
-        or current or FirstShown("Settings")
-    if name then W.Show(name) end
+    local saved = CastAheadDB and CastAheadDB.window and CastAheadDB.window.page
+    if not pages[MOVED[saved] or saved] then saved = nil end
+    W.Show(saved or current or FirstShown("Settings"))
 end
 
 function W.SetMenuShown(name, shown)

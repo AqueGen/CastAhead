@@ -14,6 +14,24 @@ local function check(ok, msg)
     end
 end
 
+-- The guide's items as text, one line each.
+function GuideText(items)
+    local lines = {}
+    for i, item in ipairs(items) do
+        local line = item.text or ""
+        if item.kind == "hit" then
+            local buttons = {}
+            for j, b in ipairs(item.buttons) do buttons[j] = b.kind .. ":" .. tostring(b.id) end
+            line = string.format("%s from %s; %s: %s; %s; %s; %s; %s", item.name, item.mob or "-", item.say, table.concat(buttons, ","),
+                item.when or "-", item.ep and item.ep .. "%" or "-", item.note or "-", item.heard)
+        elseif item.kind == "skip" then
+            line = item.name .. ": " .. line
+        end
+        lines[i] = (item.off and "off " or "") .. item.kind .. " " .. line
+    end
+    return table.concat(lines, "\n")
+end
+
 -- WoW stubs ----------------------------------------------------------------
 
 local now = 1000
@@ -4070,14 +4088,14 @@ do
     CastAheadRaidDefensives[1311111] = { name = "Light Hit", boss = "Sszorak", encounter = 3420,
                                          skip = { [15] = { other = { reason = "survivable", ep = 70 } } } }
     CastAheadRaidDefensives[1300000][16].heroic = true
-    local function Text(d) return table.concat(CastAheadSaves.RaidGuideLines(d), "\n") end
+    local function Text(d) return GuideText(CastAheadSaves.RaidGuide(d)) end
     local text = Text(15)
-    check(text:find("Boss: Entombed Sentinels\n|cff8fb8ff  Defensive|r\n|cffaaaaaa- nothing calls a defensive for your role|r", 1, true)
-        and text:find("Boss: Sszorak\n|cff8fb8ff  Defensive|r\n- |Hspell:1305963|hVenomous Surge|h: defensive about 3 s after it lands - takes about 105% of your health", 1, true)
-        and text:find("|cffaaaaaa- |Hspell:1311111|hLight Hit|h: no call - takes about 70% of your health, usually survivable|r", 1, true)
+    check(text:find("head Boss: Entombed Sentinels\ntext Nothing calls a defensive for your role.", 1, true)
+        and text:find("head Boss: Sszorak\nhit Venomous Surge from -; defensive: ", 1, true)
+        and text:find("; about 3 s after it lands; 105%; -; debuff on you\nskip Light Hit: no call - takes about 70% of your health, usually survivable", 1, true)
         and text:find("Boss: Twin Fangs\n", 1, true) and text:find("Boss: Ula'tek\n", 1, true)
-        and text:find("defensive as it lands - takes about 135% of your health", 1, true) and not text:find("Burst", 1, true),
-        "raid guide: every boss, the role's calls then the grey skips, no Burst section while bursts are off, got " .. text)
+        and text:find("; as it lands; 135%", 1, true) and not text:find("burst", 1, true),
+        "raid guide: every boss, the role's calls then the skips, no burst part while bursts are off, got " .. text)
     CastAheadBurstWindows[3421] = { [15] = { name = "Twin Fangs" } }
     CastAheadRaidDefensives[1290814].boss = "The Twin Fangs"
     CastAheadDB.raidSaves = nil
@@ -4088,43 +4106,35 @@ do
     CastAheadBurstWindows[3421] = nil
     CastAheadDB.raidSaves = true
     text = Text(15)
-    check(text:find("|cff8fb8ff  Burst|r\n  |cffaaaaaaDig In.|r\n  1:51 top players burst here", 1, true)
-        and text:find("Boss: Ula'tek\n.-|cff8fb8ff  Burst|r\n|cffaaaaaa  burst on the pull, then on cooldown|r"),
+    check(text:find("burst Burst\ntext   |cffaaaaaaDig In.|r\ntext   1:51 top players burst here", 1, true)
+        and text:find("Boss: Ula'tek\n.-burst Burst\ntext   |cffaaaaaano burst window %- burst on the pull, then on cooldown|r"),
         "raid guide: the Burst section has the note and the windows, a boss with no burst data says so, got " .. text)
     CastAheadDB.raidSaves = nil
     text = Text(15)
-    check(text:find("|cffaaaaaa  Defensive|r", 1, true) and text:find("Burst", 1, true),
-        "raid guide: raid defensive calls off grey the Defensive section and keep Burst, got " .. text)
+    check(text:find("\noff hit Venomous Surge", 1, true) and text:find("\noff skip Light Hit", 1, true) and text:find("\nburst Burst", 1, true),
+        "raid guide: raid defensive calls off grey the hits and keep the bursts, got " .. text)
     CastAheadDB.burstCalls = nil
-    local both = CastAheadSaves.RaidGuideText(15)
-    check(not both:find("are off", 1, true) and both:find("Boss: ", 1, true) and both:find("|cffaaaaaa  Defensive|r", 1, true)
-        and both:find("|cffaaaaaa- |Hspell:1305963|hVenomous Surge|h", 1, true) and not both:find("Burst", 1, true)
-        and not both:find(CastAheadSaves.RAID_EP_NOTE, 1, true),
-        "raid guide: with both off every boss still lists greyed defensive lines, links kept, no damage note, got " .. both)
+    local both = Text(15)
+    check(both:find("head Boss: ", 1, true) and both:find("\noff hit Venomous Surge", 1, true) and not both:find("burst", 1, true),
+        "raid guide: with both off every boss still lists its greyed hits, got " .. both)
     CastAheadDB.raidSaves = true
-    check(CastAheadSaves.RaidGuideText(15):find("^|cffaaaaaaDebuff calls and burst phases come from top%-player logs"),
-        "raid guide: the caveat opens the guide")
-    check(Text(14):find("Boss: Sszorak\n|cff8fb8ff  Defensive|r\n|cffaaaaaa- no defensive data for Normal|r", 1, true),
+    check(Text(14):find("Boss: Sszorak\ntext No defensive data for Normal.", 1, true),
         "raid guide: Normal has no defensive data")
     text = Text(16)
-    check(text:find("Mythic Only", 1, true) and text:find("judged on Heroic", 1, true)
-        and text:find("Venomous Surge|h: no call - the deadly part comes 14 s after it lands, too late for a call", 1, true),
+    check(text:find("Mythic Only", 1, true) and text:find("Judged on Heroic", 1, true)
+        and text:find("Venomous Surge: no call - the deadly part comes 14 s after it lands, too late for a call", 1, true),
         "raid guide: Mythic shows its own call, the borrowed verdict and the late skip, got " .. text)
-    local rows = CastAheadSaves.ViewRaidRows(15)
-    check(#rows == 3 and rows[1].id == 1305963 and rows[1].lead == 3 and rows[1].ep == 105 and rows[1].trigger.debuff
-        and rows[1].boss == "Sszorak" and rows[3].id == 1298367 and rows[3].lead == 0,
-        "raid saves: the role's rows by boss, with the delay as lead and the role's damage")
     role = "TANK"
     text = Text(15)
-    check(text:find("Mother's Wrath|h: tank buster as it lands - takes about 150% of your health", 1, true) and not text:find("Venomous Surge", 1, true),
+    check(text:find("Mother's Wrath from %-; tank buster: [^;]*; as it lands; 150%%") and not text:find("Venomous Surge", 1, true),
         "raid guide: a tank sees the tank rows with the tanks' damage")
     role = "HEALER"
-    check(Text(15):find("Coiling Ichor|h: dispel magic as it lands", 1, true),
+    check(Text(15):find("Coiling Ichor from %-; defensive: [^;]*; as it lands; 134%%; Dispel magic comes first"),
         "raid guide: a healer who can remove it sees the dispel, right away")
     local savedInfoByID = GetSpecializationInfoByID
     GetSpecializationInfoByID = function(id) return id, "Resto", "", 0, "HEALER" end
     CastAheadSaves.SetViewSpec(105)
-    check(Text(15):find("defensive about 2 s after it lands (dispel magic instead if your spec removes it)", 1, true),
+    check(Text(15):find("about 2 s after it lands; 134%; Dispel magic instead if your spec removes it", 1, true),
         "raid guide: another healer spec is told the dispel depends on the spec")
     CastAheadSaves.SetViewSpec(nil)
     CastAheadBurstWindows = savedBurst
@@ -4200,9 +4210,9 @@ do
     CastAheadSaves.Refresh()
     local nameSaved = C_Spell.GetSpellName
     C_Spell.GetSpellName = function(id) return ({ [104773] = "Unending Resolve" })[id] end
-    local guide = CastAheadSaves.GuideLines(9000)
-    local text = table.concat(guide, "\n")
-    check(guide[1] == "Boss: Abe" and text:find("\nBoss: Boss A\n", 1, true) and text:find("\nTrash\n", 1, true),
+    local guide = CastAheadSaves.Guide(9000)
+    local text = GuideText(guide)
+    check(guide[1].text == "Boss: Abe" and text:find("\nhead Boss: Boss A\n", 1, true) and text:find("\nhead Trash\n", 1, true),
         "the guide groups bosses by name, then trash")
     check(not text:find("Burst", 1, true), "the dungeon guide has no Burst section while burst windows are off")
     do
@@ -4210,55 +4220,41 @@ do
         CastAheadBurstWindows = { [1] = { [8] = { name = "Abe", dungeon = "Fixture", note = "Phase." } },
                                   [2] = { [8] = { name = "Zed", dungeon = "Fixture" } },
                                   [3] = { [8] = { name = "Elsewhere", dungeon = "Other" } } }
-        local without = table.concat(CastAheadSaves.GuideLines(9000), "\n")
-        check(without:find("Boss: Zed\n|cff8fb8ff  Defensive|r\n|cffaaaaaa- nothing calls a defensive for your role|r", 1, true)
-            and not without:find("Burst", 1, true),
+        local without = GuideText(CastAheadSaves.Guide(9000))
+        check(without:find("Boss: Zed\ntext Nothing calls a defensive for your role.", 1, true)
+            and not without:find("burst", 1, true),
             "with burst windows off the dungeon guide still lists every boss of the dungeon, got " .. without)
         local savedAll = CastAheadDB
         CastAheadDB = {}
-        local offText = CastAheadSaves.GuideText(9000)
-        local greyOk, seen = offText:find("Boss:", 1, true) ~= nil and not offText:find("General - Features", 1, true), false
-        local pastHead = false
-        for line in offText:gmatch("[^\n]+") do
-            if line:find("^Boss:") then pastHead = true end
-            if pastHead and line:find("efensive", 1, true) then
-                seen = true
-                if not line:find("^|cffaaaaaa") then greyOk = false end
-            end
+        local greyOk, seen = true, 0
+        for _, item in ipairs(CastAheadSaves.Guide(9000)) do
+            if item.kind == "hit" then seen = seen + 1 end
+            if (item.kind ~= "head" or item.text == "Trash") and not item.off then greyOk = false end
         end
-        check(greyOk and seen, "dungeon guide with calls off lists Boss lines, every defensive line starts grey, got " .. offText)
-        check(not offText:find(CastAheadSaves.EP_NOTE, 1, true), "dungeon guide with calls off has no damage note")
-        check(offText:find("\n|cffaaaaaaTrash|r\n", 1, true), "dungeon guide with calls off greys the Trash heading too")
+        check(greyOk and seen == 7, "with calls off the dungeon guide lists every hit greyed and the Trash heading too, got " .. seen)
         CastAheadDB = savedAll
         CastAheadDB.raidMode, CastAheadDB.burstCalls = true, true
-        check(CastAheadSaves.GuideText(9000):find("Burst phases come from top-player logs", 1, true),
-            "the dungeon guide carries the burst caveat while bursts are shown")
-        local with = table.concat(CastAheadSaves.GuideLines(9000), "\n")
-        check(with:find("Boss: Abe\n.-|cff8fb8ff  Burst|r\n  |cffaaaaaaPhase.|r")
-            and with:find("Boss: Zed\n|cff8fb8ff  Defensive|r\n|cffaaaaaa- nothing calls a defensive for your role|r\n|cff8fb8ff  Burst|r", 1, true)
-            and not with:find("Elsewhere", 1, true) and not with:find("Trash\n|cff8fb8ff", 1, true),
+        local with = GuideText(CastAheadSaves.Guide(9000))
+        check(with:find("Boss: Abe\n.-burst Burst\ntext   |cffaaaaaaPhase.|r")
+            and with:find("Boss: Zed\ntext Nothing calls a defensive for your role.\nburst Burst", 1, true)
+            and not with:find("Elsewhere", 1, true) and not with:find("Trash\nburst", 1, true),
             "the dungeon guide adds each of its bosses' burst lines, lists a boss with only burst data, keeps trash plain, got " .. with)
         CastAheadBurstWindows, CastAheadDB.raidMode, CastAheadDB.burstCalls = savedBurst, raidMode, bursts
     end
-    check(guide[3]:find("Zap|h from Abe (heard by: boss timer): defensive - |Hspell:104773|h|T2001:16|t Unending Resolve|h", 1, true) and guide[3]:find("(kick comes first)", 1, true),
-        "a guide line names the hit, the mob, how it is heard, the call, the first button and what wins")
-    check(text:find("Burn|h from ground effect (heard by: debuff on you): defensive", 1, true), "a debuff-only hit says it lands on you")
-    check(guide[3]:find("defensive - |Hspell:104773|h|T2001:16|t Unending Resolve|h", 1, true), "a button carries its icon inside a link")
-    check(text:find("|Hitem:5512|h|T9512:16|t", 1, true), "an item in the bags links to the item")
-    local textureSaved = C_Spell.GetSpellTexture
-    C_Spell.GetSpellTexture = function(id) return id == 806 and 4242 or textureSaved(id) end
-    check(CastAheadSaves.GuideLines(9000)[3]:find("^%- |Hspell:806|h|T4242:16|t Zap|h from Abe"), "a hit carries its spell icon in front of its name, both inside its link")
-    C_Spell.GetSpellTexture = textureSaved
-    check(text:find("Bolt|h from Caster (heard by: cast): defensive", 1, true) and text:find("Comes about 12s after the pull, then every 20s", 1, true),
+    check(text:find("hit Zap from -; defensive: spell:104773,item:5512,item:nil; -; -; Kick comes first; boss timer", 1, true),
+        "a boss hit has its call, its buttons in order, what comes first and how it is heard, got " .. text)
+    check(text:find("Burn from ground effect; defensive: [^\n]*debuff on you"), "a debuff-only hit says it lands on you")
+    check(text:find("Ache from Grunt; [^\n]*Not heard: no call; not heard"), "a hit nothing announces says that it gets no call")
+    check(text:find("Bolt from Caster; [^\n]*; about 12s after the pull, then every 20s; "),
         "a cast with one cooldown gives its first cast and its period")
     check(text:find("9s, 16s, 9s x2, repeating", 1, true), "a cooldown cycle is spelled out, repeats folded")
-    check(not text:find("Burn|h from ground effect %(heard by: debuff on you%): defensive[^\n]*every"), "a hit without cast data gets no cadence")
+    check(not text:find("Burn from[^\n]*every"), "a hit without cast data gets no cadence")
     CastAheadBossCadence = { [801] = { first = 9.6, cd = { 25.0, 40.2, 25.0 }, steady = false }, [806] = { first = 7.0, cd = { 40.0 }, steady = true } }
-    text = table.concat(CastAheadSaves.GuideLines(9000), "\n")
-    check(text:find("Slam|h from Boss A %(heard by: boss timer%): defensive[^\n]*Comes about 10s after the pull, then 25s, 40s, 25s\n")
-        and text:find("Zap|h from Abe[^\n]*Comes about 7s after the pull, then every 40s"),
+    text = GuideText(CastAheadSaves.Guide(9000))
+    check(text:find("Slam from [^\n]*; about 10s after the pull, then 25s, 40s, 25s;")
+        and text:find("Zap from [^\n]*; about 7s after the pull, then every 40s;"),
         "a boss hit takes its cadence from the boss table, a sequence without repeating")
-    check(text:find("Magma|h from Pool %(heard by: cast%): defensive[^\n]*Comes with gaps of about 9s, 16s, 9s x2, repeating"),
+    check(text:find("Magma from Pool; [^\n]*; with gaps of about 9s, 16s, 9s x2, repeating"),
         "a cycle without a first cast reads as gaps")
     CastAheadBossCadence = nil
     C_Spell.GetSpellName = nameSaved
@@ -4305,12 +4301,10 @@ do
         local zapRow
         for _, r in ipairs(CastAheadSaves.ViewRows(9000)) do if r.id == 806 then zapRow = r end end
         check(zapRow and zapRow.ep == 120, "a row carries the damage of the viewed role at +20")
-        check(CastAheadSaves.GuideLines(9000)[3]:find(". Takes about 120% of your health at +20", 1, true), "the guide line gives the damage at +20")
-        check(CastAheadSaves.GuideText(9000):find("^" .. CastAheadSaves.EP_NOTE:gsub("%p", "%%%0") .. "\n\n"),
-            "the guide text opens with the damage note")
+        check(GuideText(CastAheadSaves.Guide(9000)):find("Zap from [^\n]*; 120%%;"), "the guide gives the damage at +20")
         check(not CastAheadSaves.ViewLevel and not CastAheadSaves.SetViewLevel and not CastAheadMatch.AtLevel,
             "no view level is left")
-        check(select(2, table.concat(CastAheadSaves.GuideLines(9000), "\n"):gsub("%% of your health at %+", "")) == 1,
+        check(select(2, GuideText(CastAheadSaves.Guide(9000)):gsub("%d%%;", "")) == 1,
             "only the row with a damage figure has a damage clause")
         CastAheadDefensives.spells[806].ep = nil
     end
@@ -4663,23 +4657,23 @@ do
     local slam = CastAheadDefensives.spells[1297797]
     slam.name, slam.mob, slam.boss, slam.dungeon, slam.bar = "Forceful Slam", "Nalorakk", "Nalorakk", 9825, false
     CastAheadSaves.Refresh()
-    local guide = CastAheadSaves.GuideText(9825) or ""
+    local guide = GuideText(CastAheadSaves.Guide(9825))
     check(guide:find("7 s of damage, Forceful Slam is the main hit", 1, true) ~= nil, "guide states the damage window: " .. guide)
     check(guide:find("the call comes 7.5 s before it", 1, true) ~= nil and guide:find("(8 s) covers all of it", 1, true) ~= nil,
         "guide names the covering save and the call time")
     CastAheadBossWindows[1297797] = { TANK = { first = 3.0, main = 3.0, last = 3.0, spell = 1297797, spells = { 1297797 } } }
     for _ = 1, 8 do
-        guide = CastAheadSaves.GuideText(9825) or ""
+        guide = GuideText(CastAheadSaves.Guide(9825))
         check(guide:find("7 s of damage", 1, true) ~= nil, "guide picks the widest window of a hit every time")
     end
     CastAheadBossWindows[1297797] = nil
     CastAheadBossWindows[1243569].TANK.last = 19.0
-    guide = CastAheadSaves.GuideText(9825) or ""
+    guide = GuideText(CastAheadSaves.Guide(9825))
     check(guide:find("(8 s) covers it through the main hit", 1, true) ~= nil, "hits after the main one are not claimed as covered: " .. guide)
     CastAheadBossWindows[1243569].TANK.last = 15.0
     CastAheadSaveButtons = { [265] = { def = { 9001 } } }
     CastAheadSaves.Refresh()
-    guide = CastAheadSaves.GuideText(9825) or ""
+    guide = GuideText(CastAheadSaves.Guide(9825))
     check(guide:find("(4 s) covers the main hit", 1, true) ~= nil and guide:find("the call comes 3.5 s before it", 1, true) ~= nil,
         "a short save covers only the main hit: " .. guide)
     CastAheadBossDelays, CastAheadBossWindows, CastAheadSaveDurations = nil, nil, nil
@@ -6428,17 +6422,13 @@ do
     end
     local before = sized
     CastAheadUI.ShowTab("General")
-    local textsBefore, buttonsBefore = #pageTexts, #buttonTexts
-    CastAheadUI.ShowTab("Saves")
-    local noteShown, steppers = false, false
-    for i = textsBefore + 1, #pageTexts do
-        if pageTexts[i] == CastAheadSaves.EP_NOTE then noteShown = true end
-    end
+    local buttonsBefore = #buttonTexts
+    CastAheadUI.ShowTab("Guide")
+    local steppers = false
     for i = buttonsBefore + 1, #buttonTexts do
         if buttonTexts[i] == "-" or buttonTexts[i] == "+" then steppers = true end
     end
-    check(noteShown, "the Saves page shows the damage note")
-    check(not steppers, "the Saves page has no level stepper buttons")
+    check(not steppers, "the Guide page has no level stepper buttons")
     CastAheadUI.ShowTab("Guide")
     local clicked = false
     for _, b in ipairs(made) do
@@ -6467,7 +6457,7 @@ do
         local function Shown(name) return select(2, W.Page(name)) end
         check(W.Page("Features") == "Settings" and W.Page("Defensives") == nil,
             "Features sits in the Settings group and there is no Defensives page")
-        check(W.Page("RaidGuide") == "Raid" and W.Page("RaidSaves") == "Raid", "Guide and Saves sit in the Raid group")
+        check(W.Page("RaidGuide") == "Raid" and W.Page("RaidSaves") == nil and W.Page("Saves") == nil, "each group has one Guide and no Saves page")
         check(W.Page("Bursts") == nil and W.Page("RaidDefensives") == nil, "there is no Bursts or Raid Defensives page")
         local hasExperimental
         for _, g in ipairs(W.GROUPS) do
@@ -6477,7 +6467,7 @@ do
         CastAheadDB.saveCalls, CastAheadDB.burstCalls, CastAheadDB.raidSaves = nil, nil, nil
         CastAheadUI.RefreshTabs()
         check(Shown("Features") == true, "Features is shown while every feature is off")
-        check(Shown("RaidGuide") == false and Shown("RaidSaves") == false, "the Raid group is hidden while its features are off")
+        check(Shown("RaidGuide") == false, "the Raid group is hidden while its features are off")
         check(Shown("Guide") == true, "the dungeon Guide stays shown with dungeon calls off")
         CastAheadDB.saveCalls = true
         CastAheadUI.RefreshTabs()
@@ -6487,11 +6477,11 @@ do
         check(CastAheadWindow.Current() == "Features", "calls switched off while Features is open keep Features")
         CastAheadDB.raidMode, CastAheadDB.raidSaves, CastAheadDB.burstCalls = nil, true, true
         CastAheadUI.RefreshTabs()
-        check(Shown("RaidGuide") == false and Shown("RaidSaves") == false,
+        check(Shown("RaidGuide") == false,
             "raid children on without the raid switch leave the Raid group hidden")
         CastAheadDB.raidMode, CastAheadDB.raidSaves, CastAheadDB.burstCalls = true, nil, nil
         CastAheadUI.RefreshTabs()
-        check(Shown("RaidGuide") and Shown("RaidSaves"), "the raid switch alone shows the Raid group")
+        check(Shown("RaidGuide"), "the raid switch alone shows the Raid group")
         local labels, raw = 0, 0
         for _, t in ipairs(buttonTexts) do
             if t == "Guide" then labels = labels + 1 end
@@ -6503,6 +6493,26 @@ do
         CastAhead_Toggle()
         check(CastAheadWindow.Current() == "RaidGuide", "a page saved as Bursts by an older version opens the Raid Guide")
         CastAhead_Toggle()
+        CastAheadDB.window.page = "RaidSaves"
+        CastAhead_Toggle()
+        check(CastAheadWindow.Current() == "RaidGuide" and CastAheadDB.window.page == "RaidGuide",
+            "a saved RaidSaves page opens the Raid Guide and is saved under its new name")
+        CastAheadUI.ShowTab("Saves")
+        check(CastAheadWindow.Current() == "Guide" and CastAheadDB.window.page == "Guide", "the old name Saves opens the Guide")
+        CastAhead_Toggle()
+        CastAheadDB.raidMode, CastAheadDB.burstCalls = nil, nil
+        CastAheadUI.RefreshTabs()
+        for _, name in ipairs({ "RaidSaves", "RaidGuide", "Bursts" }) do
+            CastAheadDB.window.page = name
+            CastAhead_Toggle()
+            check(CastAheadWindow.Current() == "General" and CastAheadDB.window.page == "General",
+                "a saved " .. name .. " page with raid off opens General and saves it, got " .. tostring(CastAheadWindow.Current()))
+            CastAheadWindow.Show(name)
+            check(CastAheadWindow.Current() == "General", "a direct open of " .. name .. " with raid off shows General")
+            CastAhead_Toggle()
+        end
+        CastAheadDB.raidMode = true
+        CastAheadUI.RefreshTabs()
         CastAheadDB.window.page = "Defensives"
         CastAhead_Toggle()
         check(CastAheadWindow.Current() == "Features", "a page saved as Defensives by an older version opens Features")
@@ -6530,10 +6540,15 @@ do
         CastAheadWindow.SetFooter = function(text) footer = text end
         GetInstanceInfo = function() return "Abyss", "raid", 15, "", 0, 0, false, 9999 end
         CastAheadDB.saveCalls, CastAheadDB.raidSaves = true, nil
-        CastAheadWindow.Show("Saves")
+        CastAheadWindow.Show("Guide")
         for _, frame in ipairs(allFrames) do frame.IsVisible = function(self) return self.shown end end
         CastAheadUI.RefreshSaves()
-        check(footer ~= nil and footer ~= "" and not footer:find("off", 1, true), "the Saves footer follows the dungeon switch, got " .. tostring(footer))
+        local noteShown = false
+        for _, text in ipairs(pageTexts) do
+            if text:find(CastAheadSaves.EP_NOTE, 1, true) then noteShown = true end
+        end
+        check(noteShown, "the Guide page shows the damage note")
+        check(footer ~= nil and footer ~= "" and not footer:find("off", 1, true), "the Guide footer follows the dungeon switch, got " .. tostring(footer))
         f:Hide()
         CastAheadDB.saveCalls = nil
         CastAheadWindow.SetFooter, GetInstanceInfo = savedFooter, savedInfo
@@ -6574,9 +6589,7 @@ do
         end
         local function Rows(host)
             for _, frame in ipairs(allFrames) do
-                if frame.kind == "Frame" and frame.parent and frame.parent.kind == "ScrollFrame" and frame.parent.parent == host then
-                    return frame
-                end
+                if frame.kind == "Button" and rawget(frame, "item") and frame.item.kind ~= "head" and frame.parent.parent.parent == host then return frame end
             end
         end
         local function Case(page, label, key, offText, db, general)
@@ -6596,7 +6609,7 @@ do
                     check(false, page .. " banner has no checkbox")
                 end
             end
-            check(rows and rows.alpha == 0.35, page .. " rows are dimmed while calls are off, got " .. tostring(rows and rows.alpha))
+            check(rows and rows.alpha == 0.45, page .. " rows are dimmed while calls are off, got " .. tostring(rows and rows.alpha))
             check(footer ~= nil and not footer:find("General - Features", 1, true),
                 page .. " footer does not send the user to General, got " .. tostring(footer))
             InCombatLockdown = function() return true end
@@ -6605,7 +6618,7 @@ do
             check(CastAheadDB[key] == true, page .. " button writes " .. key)
             check(banner.shown and Has(banner, "Defensive calls are on."), page .. " banner reads on after the click")
             check(not button.shown, page .. " button hides after the click")
-            check(rows.alpha == 1, page .. " rows are not dimmed after the click")
+            check(rows and rows.alpha == 1, page .. " rows are not dimmed after the click")
             check(AnyText(general), page .. " click shows '" .. general .. "' on General")
             f:Hide()
             button.parent.parent.handlers.OnShow(button.parent.parent)
@@ -6614,8 +6627,8 @@ do
             CastAheadDB[key] = nil
             f:Hide()
         end
-        Case("Saves", "Turn on defensive calls", "saveCalls", "Defensive calls are off.", {}, "Defensive calls: On")
-        Case("RaidSaves", "Turn on raid defensive calls", "raidSaves", "Raid defensive calls are off.", { raidMode = true },
+        Case("Guide", "Turn on defensive calls", "saveCalls", "Defensive calls are off.", {}, "Defensive calls: On")
+        Case("RaidGuide", "Turn on raid defensive calls", "raidSaves", "Raid defensive calls are off.", { raidMode = true },
             "Raid: defensive on, burst off")
         ;(function()
         local function GuideCase(page, label, db, offText)
@@ -6637,8 +6650,6 @@ do
         end
         GuideCase("Guide", "Turn on defensive calls", {}, "Defensive calls are off.")
         GuideCase("RaidGuide", "Turn on raid defensive calls", { raidMode = true }, "Raid defensive calls are off.")
-        GuideCase("Saves", "Turn on defensive calls", {}, "Defensive calls are off.")
-        GuideCase("RaidSaves", "Turn on raid defensive calls", { raidMode = true }, "Raid defensive calls are off.")
 
         do
             local counts, wrong = {}, {}
@@ -6651,7 +6662,7 @@ do
                 local n = counts[CastAheadOptions.Switches[key].label] or 0
                 if n ~= 1 then wrong[#wrong + 1] = key .. "=" .. n end
             end
-            check(#wrong == 0, "with the Saves, Guide, RaidSaves and RaidGuide pages built, each feature switch is still built once, got "
+            check(#wrong == 0, "with both Guide pages built, each feature switch is still built once, got "
                 .. table.concat(wrong, ","))
         end
         end)()
@@ -6690,7 +6701,7 @@ do
 
         CastAheadDB = {}
         CastAheadUI.RefreshTabs()
-        check(select(2, CastAheadWindow.Page("RaidSaves")) == false, "RaidSaves is not in the menu while the raid switch is off")
+        check(select(2, CastAheadWindow.Page("RaidGuide")) == false, "RaidGuide is not in the menu while the raid switch is off")
 
         ;(function()
             -- The General and Features panels were built by the Options block above and stay cached.
@@ -6715,7 +6726,7 @@ do
             CallBoxes()
             CastAheadOptions.Refresh()
             CastAheadUI.RefreshTabs()
-            CastAheadWindow.Show("Saves")
+            CastAheadWindow.Show("Guide")
             Prep()
             check(ListAlpha() == 0.35, "the Features list is dimmed before the banner is ticked, got " .. tostring(ListAlpha()))
             local banner = Turn("Turn on defensive calls")
@@ -6723,7 +6734,7 @@ do
             CastAheadOptions.Refresh()
             local boxes = CallBoxes()
             check(#boxes == 1 and boxes[1].checked == true,
-                "the Saves banner button ticks the one Features dungeon calls checkbox, got " .. #boxes .. " boxes")
+                "the Guide banner button ticks the one Features dungeon calls checkbox, got " .. #boxes .. " boxes")
             check(ListAlpha() == 1, "and the Features list is no longer dimmed, got " .. tostring(ListAlpha()))
         end)()
         InCombatLockdown = realLock
