@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.30.0](https://github.com/AqueGen/CastAhead/compare/v0.29.1...v0.30.0) (2026-12-26)
+
+
+### Features
+
+* redesign for 12.2 ([#139](https://github.com/AqueGen/CastAhead/issues/139)) ([2bf1bbc](https://github.com/AqueGen/CastAhead/commit/2bf1bbc74fef5036738abc8b3c3520221efb527b))
+
+
+### Bug Fixes
+
+* stop boss-fight creatures from claiming trash casts ([#135](https://github.com/AqueGen/CastAhead/issues/135)) ([edff60b](https://github.com/AqueGen/CastAhead/commit/edff60b1b5a8ac4b6ef4dd1354ef2c4ba656d211))
+
 ## [0.29.1](https://github.com/AqueGen/CastAhead/compare/v0.29.0...v0.29.1) (2026-12-02)
 
 
