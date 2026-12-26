@@ -486,6 +486,12 @@ local function BuildSwitch(panel, key, point, onClick, label)
 end
 CastAheadOptions.BuildSwitch = BuildSwitch
 
+local function Choices(names)
+    local out = {}
+    for i, name in ipairs(names) do out[i] = { text = name, value = name } end
+    return out
+end
+
 local function BuildPlacement(panel, point)
     local anchorLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     anchorLabel:SetPoint(unpack(point))
@@ -526,36 +532,20 @@ local function BuildPlacement(panel, point)
     local growLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     growLabel:SetPoint("TOPLEFT", square, "TOPRIGHT", 16, -2)
     growLabel:SetText("Grow")
-    local growDropdown = CreateFrame("DropdownButton", nil, panel, "WowStyle1DropdownTemplate")
-    growDropdown:SetSize(110, 24)
+    local growDropdown = UI.Dropdown(panel, Choices({ "auto", "left", "down", "right", "up" }), 110, 24, CastAheadUI.SetGrowth)
     growDropdown:SetPoint("TOPLEFT", growLabel, "BOTTOMLEFT", 0, -4)
-    growDropdown:SetupMenu(function(_, root)
-        for _, direction in ipairs({ "auto", "left", "down", "right", "up" }) do
-            root:CreateRadio(direction,
-                function() return (CastAheadConfig.Get("grow") or "auto") == direction end,
-                function() CastAheadUI.SetGrowth(direction) end)
-        end
-    end)
-    table.insert(refreshers, function() growDropdown:GenerateMenu() end)
+    table.insert(refreshers, function() growDropdown:Select(CastAheadConfig.Get("grow") or "auto") end)
     return square, growDropdown
 end
 CastAheadOptions.BuildPlacement = BuildPlacement
 
 local function BuildStrata(panel, point)
-    local strataDropdown = CreateFrame("DropdownButton", nil, panel, "WowStyle1DropdownTemplate")
-    strataDropdown:SetSize(150, 24)
-    strataDropdown:SetPoint(unpack(point))
-    strataDropdown:SetupMenu(function(_, root)
-        for _, name in ipairs(CastAheadConfig.STRATA) do
-            root:CreateRadio(name,
-                function() return CastAheadConfig.Strata() == name end,
-                function()
-                    CastAheadConfig.Set("strata", name ~= CastAheadConfig.STRATA_DEFAULT and name or nil)
-                    Redraw()
-                end)
-        end
+    local strataDropdown = UI.Dropdown(panel, Choices(CastAheadConfig.STRATA), 150, 24, function(name)
+        CastAheadConfig.Set("strata", name ~= CastAheadConfig.STRATA_DEFAULT and name or nil)
+        Redraw()
     end)
-    table.insert(refreshers, function() strataDropdown:GenerateMenu() end)
+    strataDropdown:SetPoint(unpack(point))
+    table.insert(refreshers, function() strataDropdown:Select(CastAheadConfig.Strata()) end)
     strataDropdown:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Layer", 1, 1, 1)
@@ -1057,23 +1047,10 @@ local function BuildButtonList(panel, store, key, title, emptyText)
         Refresh()
     end
 
-    local function RowMenu(owner, i)
-        if not (MenuUtil and MenuUtil.CreateContextMenu) or not store.EditList(key)[i] then return end
-        MenuUtil.CreateContextMenu(owner, function(_, root)
-            root:CreateButton("Remove", function() Remove(i) end)
-        end)
-    end
-
     local rows = {}
     local function Row(i)
         if rows[i] then return rows[i] end
         local y = LIST_TOP - (i - 1) * LIST_ROW_H
-        local hit = CreateFrame("Button", nil, group)
-        hit:SetSize(COL_W - 92, LIST_ROW_H)
-        hit:SetPoint("TOPLEFT", group, "TOPLEFT", 8, y)
-        hit:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-        hit:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-        hit:SetScript("OnClick", function(self) RowMenu(self, i) end)
         local text = group:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         text:SetPoint("TOPLEFT", group, "TOPLEFT", 12, y - 4)
         text:SetWidth(COL_W - 98)
@@ -1110,7 +1087,7 @@ local function BuildButtonList(panel, store, key, title, emptyText)
         end
         local up = Arrow("Up", -54, -1, "Move up: called before the one above")
         local down = Arrow("Down", -31, 1, "Move down")
-        rows[i] = { text = text, remove = remove, hit = hit, up = up, down = down }
+        rows[i] = { text = text, remove = remove, up = up, down = down }
         return rows[i]
     end
 
@@ -1120,25 +1097,18 @@ local function BuildButtonList(panel, store, key, title, emptyText)
     addBoxes[#addBoxes + 1] = box
     local add = CastAheadWindow.Button(group, "Add", 56)
     add:SetPoint("LEFT", box, "RIGHT", 6, 0)
-    local pick = CreateFrame("DropdownButton", nil, group, "WowStyle1DropdownTemplate")
-    pick:SetSize(COL_W - 28, 24)
-    pick:SetPoint("TOPLEFT", box, "BOTTOMLEFT", -6, -6)
-    if pick.SetDefaultText then pick:SetDefaultText("Add from list") end
-    pick:SetupMenu(function(_, root)
-        local entries = store.Addable(key)
-        if #entries == 0 then
-            root:CreateTitle("Nothing left to add")
-            return
-        end
-        for _, e in ipairs(entries) do
-            root:CreateButton(EntryLabel(e), function()
-                local copy = { unpack(store.EditList(key)) }
-                copy[#copy + 1] = type(e) == "table" and { use = e.use } or e
-                store.SetList(key, copy)
-                Refresh()
-            end)
-        end
+    local pick = UI.Dropdown(group, function()
+        local out = {}
+        for i, e in ipairs(store.Addable(key)) do out[i] = { text = EntryLabel(e), value = e } end
+        return out
+    end, COL_W - 28, 24, function(e)
+        local copy = { unpack(store.EditList(key)) }
+        copy[#copy + 1] = type(e) == "table" and { use = e.use } or e
+        store.SetList(key, copy)
+        Refresh()
+        return false
     end)
+    pick:SetPoint("TOPLEFT", box, "BOTTOMLEFT", -6, -6)
     local reason = group:CreateFontString(nil, "OVERLAY", "GameFontRedSmall")
     reason:SetPoint("TOPLEFT", pick, "BOTTOMLEFT", 0, -6)
     reason:SetWidth(COL_W - 24)
@@ -1176,7 +1146,6 @@ local function BuildButtonList(panel, store, key, title, emptyText)
             local row = Row(i)
             row.text:SetText(list[i] and EntryLabel(list[i]) or "")
             row.remove:SetShown(list[i] ~= nil)
-            row.hit:SetShown(list[i] ~= nil)
             row.up:SetShown(list[i] ~= nil)
             row.down:SetShown(list[i] ~= nil)
             row.up:SetEnabled(i > 1)
@@ -1190,6 +1159,9 @@ local function BuildButtonList(panel, store, key, title, emptyText)
         group:SetHeight(ListHeight(n))
         panel:Relayout()
         reason:SetText("")
+        local left = #store.Addable(key) > 0
+        pick:SetPlaceholder(left and "Add from list" or "Nothing left to add")
+        pick:SetEnabled(left)
     end
     table.insert(refreshers, Paint)
     table.insert(listRefreshers, Paint)
@@ -1492,12 +1464,6 @@ local function SortedBy(list, field)
     return list
 end
 
-local function Radios(root, values, field, after)
-    for _, v in ipairs(values) do
-        root:CreateRadio(v, function() return pick[field] == v end, function() pick[field] = v after() end)
-    end
-end
-
 function BuildReport(panel)
     local intro = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     intro:SetPoint("TOPLEFT", panel, "TOPLEFT", COL_X, -6)
@@ -1509,27 +1475,30 @@ function BuildReport(panel)
     local box, shownKind, Rebuild
     local buttons, rows = {}, {}
 
-    local function Row(label, menu, control)
-        local row = {}
+    local function Row(label, options, current, choose, control)
+        local row = { title = label, current = current }
         row.label = details:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        row.control = control
-        if not control then
-            row.control = CreateFrame("DropdownButton", nil, details, "WowStyle1DropdownTemplate")
-            row.control:SetSize(COL_W - 104, 24)
-            row.control:SetupMenu(function(_, root) menu(root) end)
-        end
-        row.title = label
+        row.control = control or UI.Dropdown(details, options, COL_W - 104, 24, function(value)
+            choose(value)
+            Rebuild()
+        end)
+        if not control then row.control:SetPlaceholder("Pick one") end
         rows[#rows + 1] = row
         return row
     end
 
-    local function SpellRadio(root, text, s, chosen, choose)
+    local function SpellOption(s, text)
         local icon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(s.id)
-        local radio = root:CreateRadio(icon and string.format("|T%s:16|t %s", icon, text) or text, chosen, choose)
-        if radio.SetTooltip then radio:SetTooltip(function(tooltip) tooltip:SetSpellByID(s.id) end) end
+        return { text = icon and string.format("|T%s:16|t %s", icon, text) or text, value = s }
     end
 
-    local place = Row(function() return reportKind == "burst" and "Boss" or "Dungeon" end, function(root)
+    -- A list marks its picked entry by identity, so the entry that stands for the present pick carries the pick itself.
+    local function Same(a, b)
+        return a and a.id == b.id and a.mob == b.mob and a.diff == b.diff and a or b
+    end
+
+    local place = Row(function() return reportKind == "burst" and "Boss" or "Dungeon" end, function()
+        local out = {}
         if reportKind == "burst" then
             for _, d in ipairs(BURST_DIFFICULTIES) do
                 local bosses = {}
@@ -1537,38 +1506,37 @@ function BuildReport(panel)
                     local w = byDifficulty[d[1]]
                     if w then bosses[#bosses + 1] = { id = id, diff = d[1], name = w.name or tostring(id) } end
                 end
-                local sub = root:CreateButton(d[2])
+                if #bosses > 0 then out[#out + 1] = { text = d[2], header = true } end
                 for _, boss in ipairs(SortedBy(bosses, "name")) do
-                    sub:CreateRadio(boss.name,
-                        function() return pick.boss and pick.boss.id == boss.id and pick.boss.diff == boss.diff end,
-                        function() pick.boss = boss Rebuild() end)
+                    out[#out + 1] = { text = boss.name, value = Same(pick.boss, boss) }
                 end
             end
-            return
+            return out
         end
         local dungeons = {}
         for id, data in pairs(CastAheadData) do dungeons[#dungeons + 1] = { id = id, name = data.name or tostring(id) } end
-        for _, d in ipairs(SortedBy(dungeons, "name")) do
-            root:CreateRadio(d.name,
-                function() return (pick.dungeon or CastAheadWindow.Dungeon()) == d.id end,
-                function() pick.dungeon, pick.spell = d.id, nil Rebuild() end)
-        end
+        for _, d in ipairs(SortedBy(dungeons, "name")) do out[#out + 1] = { text = d.name, value = d.id } end
+        return out
+    end, function()
+        if reportKind == "burst" then return pick.boss end
+        return pick.dungeon or CastAheadWindow.Dungeon()
+    end, function(value)
+        if reportKind == "burst" then pick.boss = value else pick.dungeon, pick.spell = value, nil end
     end)
     place.kinds = { cast = true, save = true, burst = true, bug = true }
 
-    local spell = Row(function() return "Spell" end, function(root)
+    local spell = Row(function() return "Spell" end, function()
         local dungeon = pick.dungeon or CastAheadWindow.Dungeon()
-        local function Choose(s) return function() pick.spell = s Rebuild() end end
-        local function Chosen(s) return function() return pick.spell and pick.spell.id == s.id end end
+        local out = {}
         if reportKind == "save" then
             local hits = {}
             for _, r in ipairs(CastAheadSaves and CastAheadSaves.ViewRows(dungeon) or {}) do
                 hits[#hits + 1] = { id = r.id, name = r.name, mob = r.mob }
             end
             for _, s in ipairs(SortedBy(hits, "name")) do
-                SpellRadio(root, string.format("%s (%s)", s.name, s.mob or "?"), s, Chosen(s), Choose(s))
+                out[#out + 1] = SpellOption(Same(pick.spell, s), string.format("%s (%s)", s.name, s.mob or "?"))
             end
-            return
+            return out
         end
         local byMob, mobs = {}, {}
         for _, c in ipairs(CastAheadData[dungeon] or {}) do
@@ -1577,15 +1545,23 @@ function BuildReport(panel)
             byMob[mob][#byMob[mob] + 1] = { id = c.spell, name = c.name or tostring(c.spell), mob = mob }
         end
         for _, m in ipairs(SortedBy(mobs, "name")) do
-            local sub = root:CreateButton(m.name)
-            for _, s in ipairs(SortedBy(byMob[m.name], "name")) do SpellRadio(sub, s.name, s, Chosen(s), Choose(s)) end
+            out[#out + 1] = { text = m.name, header = true }
+            for _, s in ipairs(SortedBy(byMob[m.name], "name")) do
+                out[#out + 1] = SpellOption(Same(pick.spell, s), s.name)
+            end
         end
+        return out
+    end, function() return pick.spell end, function(value) pick.spell = value end)
+    spell.control:SetScript("OnEnter", function(self)
+        if not pick.spell then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetSpellByID(pick.spell.id)
+        GameTooltip:Show()
     end)
     spell.kinds = { cast = true, save = true }
 
-    local what = Row(function() return "Problem" end, function(root)
-        Radios(root, KindOf(reportKind).what or {}, "what", function() Rebuild() end)
-    end)
+    local what = Row(function() return "Problem" end, function() return Choices(KindOf(reportKind).what or {}) end,
+        function() return pick.what end, function(value) pick.what = value end)
     what.kinds = { cast = true, save = true, burst = true, bug = true }
 
     local stepper = CreateFrame("Frame", nil, details)
@@ -1616,15 +1592,14 @@ function BuildReport(panel)
     local plus = CastAheadWindow.Button(stepper, "+", 28)
     plus:SetPoint("LEFT", levelBox, "RIGHT", 4, 0)
     plus:SetScript("OnClick", function() SetLevel(pick.level and pick.level + 1 or LEVEL_DEFAULT) end)
-    local level = Row(function() return "Key level" end, nil, stepper)
+    local level = Row(function() return "Key level" end, nil, nil, nil, stepper)
     level.kinds = { cast = true, save = true }
     level.refresh = function()
         if not levelBox:HasFocus() then levelBox:SetText(pick.level and tostring(pick.level) or "") end
     end
 
-    local often = Row(function() return "How often" end, function(root)
-        Radios(root, REPORT_OFTEN, "often", function() Rebuild() end)
-    end)
+    local often = Row(function() return "How often" end, Choices(REPORT_OFTEN),
+        function() return pick.often end, function(value) pick.often = value end)
     often.kinds = { cast = true, save = true, burst = true, bug = true }
 
     local function Paint()
@@ -1646,8 +1621,7 @@ function BuildReport(panel)
                 row.label:SetText(row.title())
                 row.label:SetPoint("TOPLEFT", details, "TOPLEFT", 10, y - 6)
                 row.control:SetPoint("TOPLEFT", details, "TOPLEFT", 90, y)
-                if row.control.SetDefaultText then row.control:SetDefaultText("Pick one") end
-                if row.control.GenerateMenu then row.control:GenerateMenu() end
+                if row.current then row.control:Select(row.current()) end
                 if row.refresh then row.refresh() end
                 y = y - 30
             end
@@ -1675,9 +1649,9 @@ function BuildReport(panel)
     end
 
     local area = BuildGroup(panel, "Report text", 300, true)
-    local scroll = CreateFrame("ScrollFrame", nil, area, "UIPanelScrollFrameTemplate")
+    local scroll = UI.ScrollFrame(area)
     scroll:SetPoint("TOPLEFT", area, "TOPLEFT", 10, -26)
-    scroll:SetPoint("BOTTOMRIGHT", area, "BOTTOMRIGHT", -30, 74)
+    scroll:SetPoint("BOTTOMRIGHT", area, "BOTTOMRIGHT", -24, 74)
     box = CreateFrame("EditBox", nil, scroll)
     box:SetMultiLine(true)
     box:SetFontObject(ChatFontNormal)
@@ -1711,7 +1685,7 @@ function BuildReport(panel)
         area:ClearAllPoints()
         area:SetPoint("TOPLEFT", panel, "TOPLEFT", COL_X, -(y + COL_GAP))
         area:SetWidth(width)
-        box:SetWidth(width - 50)
+        box:SetWidth(width - 40)
         return area:GetHeight() + COL_GAP
     end
     table.insert(refreshers, Paint)
@@ -1722,34 +1696,12 @@ local SOUND_ROWS = { "KICK", "CC", "TANK", "AOE", "DODGE", "FRONTAL", "TARGET", 
     "DEFENSIVE", "SOON", "BURST" }
 local SOUND_ROW_H = 26
 
--- Default plus every sound LibSharedMedia knows. Shared with the casts
--- table, where each row offers the same list for its own spell.
--- Each entry carries a speaker on its right (Blizzard's own pattern, see
--- CooldownViewerUtil.AddSoundAlertRadio), so a sound can be heard before it
--- is picked. `advice` is what Default stands for here.
-function CastAheadOptions.SoundMenu(root, read, write, advice)
+-- Every sound LibSharedMedia knows under a first entry of the caller's own ("" as value).
+function CastAheadOptions.SoundOptions(first)
     local lsm = LibStub and LibStub("LibSharedMedia-3.0", true)
-    if root.SetScrollMode then root:SetScrollMode(20 * 20) end
-    local function Speaker(radio, name)
-        if not (MenuTemplates and MenuTemplates.AttachUtilityButton) then return end
-        radio:AddInitializer(function(button)
-            local play = MenuTemplates.AttachUtilityButton(button)
-            play.Texture:Hide()
-            play:SetNormalAtlas("chatframe-button-icon-speaker-on")
-            play:SetHighlightAtlas("chatframe-button-icon-speaker-on")
-            MenuTemplates.SetUtilityButtonAnchor(play, MenuVariants.GearButtonAnchor, button, 0, 0)
-            MenuTemplates.SetUtilityButtonClickHandler(play, function()
-                if CastAheadCore and CastAheadCore.PreviewMedia then CastAheadCore.PreviewMedia(name, advice) end
-            end)
-            if button.Layout then button:Layout() end
-        end)
-    end
-    Speaker(root:CreateRadio("Voice", function() return read() == nil end, function() write(nil) end), nil)
-    if lsm then
-        for _, name in ipairs(lsm:List("sound")) do
-            Speaker(root:CreateRadio(name, function() return read() == name end, function() write(name) end), name)
-        end
-    end
+    local out = { { text = first, value = "" } }
+    for _, name in ipairs(lsm and lsm:List("sound") or {}) do out[#out + 1] = { text = name, value = name } end
+    return out
 end
 
 function BuildSounds(panel)
@@ -1815,20 +1767,12 @@ function BuildSounds(panel)
     local channelLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     channelLabel:SetPoint("TOPLEFT", ttsLine, "BOTTOMLEFT", 0, -12)
     channelLabel:SetText("Sound channel")
-    local channel = CreateFrame("DropdownButton", nil, panel, "WowStyle1DropdownTemplate")
-    channel:SetSize(140, 22)
-    channel:SetPoint("TOPLEFT", ttsLine, "BOTTOMLEFT", 96, -6)
-    channel:SetupMenu(function(_, root)
-        for _, name in ipairs(CastAheadConfig.CHANNELS) do
-            root:CreateRadio(name,
-                function() return CastAheadConfig.SoundChannel() == name end,
-                function()
-                    CastAheadConfig.Set("soundChannel", name ~= CastAheadConfig.CHANNEL_DEFAULT and name or nil)
-                    SaveRefresh()
-                end)
-        end
+    local channel = UI.Dropdown(panel, Choices(CastAheadConfig.CHANNELS), 140, 22, function(name)
+        CastAheadConfig.Set("soundChannel", name ~= CastAheadConfig.CHANNEL_DEFAULT and name or nil)
+        SaveRefresh()
     end)
-    table.insert(refreshers, function() channel:GenerateMenu() end)
+    channel:SetPoint("TOPLEFT", ttsLine, "BOTTOMLEFT", 96, -6)
+    table.insert(refreshers, function() channel:Select(CastAheadConfig.SoundChannel()) end)
     local channelLine = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     channelLine:SetPoint("LEFT", channel, "RIGHT", 12, 0)
     channelLine:SetTextColor(unpack(T.muted))
@@ -1860,18 +1804,17 @@ function BuildSounds(panel)
         label:SetText(string.format("|cff%02x%02x%02x%s|r",
             advice.r * 255, advice.g * 255, advice.b * 255, advice.label))
 
-        local dropdown = CreateFrame("DropdownButton", nil, body, "WowStyle1DropdownTemplate")
-        dropdown:SetSize(240, 22)
+        local dropdown = UI.Dropdown(body, function() return CastAheadOptions.SoundOptions("Voice") end, 240, 22, function(name)
+            CastAheadDB = CastAheadDB or {}
+            CastAheadDB.sounds = CastAheadDB.sounds or {}
+            CastAheadDB.sounds[key] = name ~= "" and name or nil
+            SaveRefresh()
+        end)
         dropdown:SetPoint("TOPLEFT", body, "TOPLEFT", 96, y)
-        dropdown:SetupMenu(function(_, root)
-            CastAheadOptions.SoundMenu(root,
-                function() return CastAheadDB and CastAheadDB.sounds and CastAheadDB.sounds[key] end,
-                function(name)
-                    CastAheadDB = CastAheadDB or {}
-                    CastAheadDB.sounds = CastAheadDB.sounds or {}
-                    CastAheadDB.sounds[key] = name
-                    SaveRefresh()
-                end, advice)
+        dropdown.onPreview = function(name) CastAheadCore.PreviewMedia(name ~= "" and name or nil, advice) end
+        table.insert(refreshers, function()
+            local name = CastAheadDB and CastAheadDB.sounds and CastAheadDB.sounds[key] or ""
+            dropdown:Select(name, name == "" and "Voice" or name)
         end)
 
         local hear = CreateFrame("Button", nil, body)

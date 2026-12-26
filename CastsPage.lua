@@ -362,7 +362,7 @@ local function PaintEditor()
     local own = SpellSound(e)
     editor.ownSound:SetChecked(own ~= nil)
     editor.sound:SetEnabled(own ~= nil)
-    editor.sound:GenerateMenu()
+    editor.sound:Select(own or "", (own or "") ~= "" and own or "Same as its call")
     local lead = CastAheadConfig.SpellLead(e.spell)
     editor.ownLead:SetChecked(lead ~= nil)
     editor.lead:SetEnabled(lead ~= nil)
@@ -481,24 +481,15 @@ local function BuildEditor()
         SetSpellSound(e, self:GetChecked() and (SpellSound(e) or "") or nil)
         EditorChanged()
     end)
-    editor.sound = CreateFrame("DropdownButton", nil, a, "WowStyle1DropdownTemplate")
-    editor.sound:SetSize(190, WIDGET_HEIGHT)
+    editor.sound = CastAheadWindow.UI.Dropdown(a, function() return CastAheadOptions.SoundOptions("Same as its call") end,
+        190, WIDGET_HEIGHT, function(name)
+            SetSpellSound(editor.entry, name)
+            EditorChanged()
+        end)
     editor.sound:SetPoint("TOPLEFT", a, "TOPLEFT", 24, -76)
-    editor.sound:SetupMenu(function(_, root)
-        local e = editor.entry
-        if not (e and CastAheadOptions and CastAheadOptions.SoundMenu) then return end
-        CastAheadOptions.SoundMenu(root,
-            function()
-                local own = SpellSound(e)
-                if own == nil then return CategorySound(e) end
-                return own ~= "" and own or nil
-            end,
-            function(name)
-                SetSpellSound(e, name or "")
-                EditorChanged()
-            end,
-            CastAheadMatch.Advice(e))
-    end)
+    editor.sound.onPreview = function(name)
+        CastAheadCore.PreviewMedia(name ~= "" and name or CategorySound(editor.entry), CastAheadMatch.Advice(editor.entry))
+    end
 
     editor.colB = CreateFrame("Frame", nil, editor)
     editor.colB:SetSize(COL_W, 80)

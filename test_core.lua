@@ -5678,7 +5678,7 @@ do
         end
         for i = madeBefore + 1, #made do
             if rawget(made[i], "onChange") then sliders = sliders + 1 end
-            if made[i].template == "WowStyle1DropdownTemplate" then dropdowns = dropdowns + 1 end
+            if rawget(made[i], "SetOptions") then dropdowns = dropdowns + 1 end
         end
         local page = "|" .. table.concat(shown, "|") .. "|"
         for _, gone in ipairs({ "Position around the plate", "|Grow|", "Distance from the plate", "Nudge sideways",
@@ -5716,7 +5716,7 @@ do
     local function Frame(label, nth)
         for _, f in ipairs(made) do
             local t = rawget(f, "text")
-            if t and rawget(t, "value") == label then
+            if type(t) == "table" and rawget(t, "value") == label then
                 nth = (nth or 1) - 1
                 if nth == 0 then return f end
             end
@@ -8715,6 +8715,54 @@ do
     check(FirstX("nameplate1") == -6, "clearance: no nameplate addon, no push")
     CastAheadCore.HideSampleRow(state)
     CastAheadDB, CastAheadClearance.Active, UIParent = savedDB, savedActive, savedUI
+end
+
+-- Settings pages built with the stub frames: `page.drops` are its dropdowns, `page.texts` what is written on it.
+local function BuildPage(name)
+    local savedCreate, mark = CreateFrame, #allFrames
+    CreateFrame = function(...)
+        local f = savedCreate(...)
+        f.GetHeight, f.GetWidth = function(self) return rawget(self, "h") or 0 end, function() return 600 end
+        f.SetHeight = function(self, h) self.h = h end
+        f.SetEnabled = function(self, on) self.enabled = on end
+        return f
+    end
+    CastAheadOptions.ShowPanel(CreateFrame("Frame"), name)
+    CreateFrame = savedCreate
+    local page = { drops = {}, frames = {} }
+    for i = mark + 1, #allFrames do
+        local f = allFrames[i]
+        page.frames[#page.frames + 1] = f
+        if rawget(f, "SetOptions") then page.drops[#page.drops + 1] = f end
+        allFrames[i].shown = false
+    end
+    function page.List(drop)
+        return type(drop.options) == "function" and drop.options() or drop.options
+    end
+    return page
+end
+
+do
+    dofile("Options.lua")
+    local savedDB = CastAheadDB
+    CastAheadDB = {}
+    local page = BuildPage("Report")
+    local place, spell = page.drops[1], page.drops[2]
+    place.onSelect(1877)
+    local list, headers, first = page.List(spell), 0, nil
+    for _, entry in ipairs(list) do
+        if entry.header then headers = headers + 1 elseif not first then first = entry end
+    end
+    check(headers > 1 and list[1].header and first and first.value.mob == list[1].text,
+        "Report lists the spells under their mobs")
+    spell.onSelect(first.value)
+    local kept
+    for _, entry in ipairs(page.List(spell)) do kept = kept or entry.value == first.value end
+    check(kept and spell.value == first.value, "a picked spell stays marked when the list is built again")
+    check(CastAheadOptions.ReportText("cast"):find(first.value.name, 1, true) ~= nil, "the picked spell reaches the report text")
+    place.onSelect(1877)
+    check(spell.value == nil and spell.text == nil, "another dungeon clears the picked spell")
+    CastAheadDB = savedDB
 end
 
 print(failures == 0 and "OK" or (failures .. " FAILURES"))

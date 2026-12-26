@@ -22,7 +22,7 @@ W.ICON = "Interface\\AddOns\\CastAhead\\Media\\icon"
 local T = W.THEME
 local DEFAULT_W, DEFAULT_H = 1200, 640
 local TITLE_H, MENU_W, FOOTER_H = 26, 120, 20
-local ENTRY_H, HEADER_H, GAP, PAD, SCROLLBAR_W = 20, 18, 4, 8, 24
+local ENTRY_H, HEADER_H, GAP, PAD, SCROLLBAR_W = 20, 18, 4, 8, 18
 local PER_ROW = 4
 local GROUPS = { "Settings", "Dungeon", "Raid", "Feedback" }
 local SCALE_STEPS = { 75, 100, 125, 150 }
@@ -178,7 +178,7 @@ function W.PaintSpecBars()
     local viewing = CastAheadSaves and CastAheadSaves.ViewSpecID()
     local specs = Specs()
     for _, bar in ipairs(specBars) do
-        if bar.pick and bar.pick.GenerateMenu then bar.pick:GenerateMenu() end
+        if bar.pick then bar.pick:Select(CastAheadSaves.ViewClassID()) end
         local room = (bar.width() or 0) - bar.left - (#specs - 1) * SPEC_GAP
         local w = room > 0 and #specs > 0 and math.max(SPEC_MIN_W, math.min(SPEC_W, math.floor(room / #specs))) or SPEC_W
         for i, b in ipairs(bar) do
@@ -201,23 +201,19 @@ end
 
 local function ClassPick(parent, x, y, onPick)
     if not (GetNumClasses and C_CreatureInfo and C_CreatureInfo.GetClassInfo) then return nil end
-    local pick = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
-    pick:SetSize(CLASS_W, ENTRY_H + 4)
-    pick:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y + 2)
-    pick:SetupMenu(function(_, root)
+    local pick = UI.Dropdown(parent, function()
+        local out = {}
         for classID = 1, GetNumClasses() do
             local info = C_CreatureInfo.GetClassInfo(classID)
-            if info then
-                root:CreateRadio(info.className,
-                    function() return CastAheadSaves.ViewClassID() == classID end,
-                    function()
-                        CastAheadSaves.SetViewClass(classID)
-                        if onPick then onPick() end
-                        W.PaintSpecBars()
-                    end)
-            end
+            if info then out[#out + 1] = { text = info.className, value = classID } end
         end
+        return out
+    end, CLASS_W, ENTRY_H, function(classID)
+        CastAheadSaves.SetViewClass(classID)
+        if onPick then onPick() end
+        W.PaintSpecBars()
     end)
+    pick:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y)
     return pick
 end
 
@@ -255,6 +251,7 @@ function W.ApplyScale(target)
     if not target then return end
     local scale = CastAheadConfig.Number("uiScale", SCALE_DEFAULT, SCALE_MIN, SCALE_MAX) / 100
     target:SetScale(scale)
+    if scaleDrop then scaleDrop:Select(scale * 100, math.floor(scale * 100 + 0.5) .. "%") end
     -- A small screen at a large scale must not push the cap under the minimum
     local maxW = math.max(UIParent:GetWidth() / scale, W.MIN_W)
     local maxH = math.max(UIParent:GetHeight() / scale, W.MIN_H)
@@ -413,23 +410,17 @@ local function Build()
     close:SetScript("OnClick", function() frame:Hide() end)
     titleAnchor = close
 
-    scaleDrop = CreateFrame("DropdownButton", nil, titleBar, "WowStyle1DropdownTemplate")
-    scaleDrop:SetSize(80, ENTRY_H)
+    local scales = {}
+    for i, value in ipairs(SCALE_STEPS) do scales[i] = { text = value .. "%", value = value } end
+    scaleDrop = UI.Dropdown(titleBar, scales, 80, ENTRY_H, function(value)
+        CastAheadConfig.Set("uiScale", value ~= SCALE_DEFAULT and value or nil)
+        W.ApplyScale()
+    end)
     scaleDrop:SetPoint("RIGHT", close, "LEFT", -PAD, 0)
     local scaleText = titleBar:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     scaleText:SetPoint("RIGHT", scaleDrop, "LEFT", -6, 0)
     scaleText:SetTextColor(unpack(T.muted))
     scaleText:SetText("Scale")
-    local function Scale() return CastAheadConfig.Number("uiScale", SCALE_DEFAULT, SCALE_MIN, SCALE_MAX) end
-    scaleDrop:SetupMenu(function(_, root)
-        for _, value in ipairs(SCALE_STEPS) do
-            root:CreateRadio(value .. "%", function() return Scale() == value end, function()
-                CastAheadConfig.Set("uiScale", value ~= SCALE_DEFAULT and value or nil)
-                W.ApplyScale()
-            end)
-        end
-    end)
-
     menu = CreateFrame("Frame", nil, frame)
     menu:SetPoint("TOPLEFT", titleBar, "BOTTOMLEFT", 0, -1)
     menu:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, FOOTER_H)
@@ -502,7 +493,7 @@ local function Build()
         LayoutGrid(width)
     end)
 
-    scroll = CreateFrame("ScrollFrame", nil, content, "UIPanelScrollFrameTemplate")
+    scroll = UI.ScrollFrame(content)
     local function FitHosts(width)
         for _, p in ipairs(order) do
             if p.host then p.host:SetWidth(width) end
