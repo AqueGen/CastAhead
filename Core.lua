@@ -480,36 +480,13 @@ local function Voice(advice, lead)
     return PlayClip(file, lead) or Speak(text)
 end
 
--- The player's own pick for this spell, else for this category, from
--- LibSharedMedia (every sound any installed addon registered); nil when left
--- on Voice. A spell pick counts only once the cast is that one spell.
-local function SpellSound(candidates)
-    local picks = CastAheadDB and CastAheadDB.spellSounds
-    if not (picks and candidates) then return nil end
-    local name
-    for _, row in ipairs(candidates) do
-        local pick = picks[row.spell]
-        if not pick or pick == "" or (name and pick ~= name) then return nil end
-        name = pick
-    end
-    return name
-end
-
-local function CustomSound(advice, candidates)
-    local name = SpellSound(candidates)
-        or CastAheadDB and CastAheadDB.sounds and CastAheadDB.sounds[advice.sound or advice.key]
-    if not name or name == "" then return nil end
-    local lsm = LibStub and LibStub("LibSharedMedia-3.0", true)
-    return lsm and lsm:Fetch("sound", name, true) or nil
-end
-
 -- A file the game can play on its own for a boss event, where the addon is
 -- never told the event happened: the player's pick when it is a file, else our clip.
 local function AdviceFile(advice)
     if not CastAheadConfig.Enabled("sound") then return nil end
-    local custom = CustomSound(advice)
-    if type(custom) == "string" then return custom end
-    if not (advice.file and CastAheadConfig.Enabled("voice")) then return nil end
+    local kind, media = CastAheadConfig.CallSound(advice)
+    if type(media) == "string" then return media end
+    if kind == "off" or not advice.file or CastAheadConfig.PlayMode() == "beep" then return nil end
     local lang = CastAheadDB and CastAheadDB.voiceLang or "en"
     return SOUND_ROOT .. lang .. "\\" .. advice.file .. ".ogg"
 end
@@ -525,18 +502,13 @@ local function Beep(advice)
     if kit then PlaySound(kit, CastAheadConfig.SoundChannel()) end
 end
 
--- One alert per call, either the voice or a sound. A sound picked for the
--- spell or its category replaces the voice; on Voice, the line is spoken
--- (`lead` = "tank buster soon" before the cast) and the stock beep stands in
--- only when nothing could speak. `voice` false skips speaking, for the
--- General switch and for previews of just the sound.
-local function Alert(advice, lead, candidates, voice)
-    local custom = CustomSound(advice, candidates)
-    if custom then
-        PlayMedia(custom)
-        return
-    end
-    if voice and Voice(advice, lead) then return end
+-- One alert per call, either the voice or a sound, as CastAheadConfig.SoundFor
+-- decides. The voice says "tank buster soon" with `lead`; the stock beep stands
+-- in when nothing could speak.
+local function Alert(advice, lead, kind, media)
+    if kind == "off" then return end
+    if kind == "sound" then PlayMedia(media) return end
+    if not advice or (kind ~= "beep" and Voice(advice, lead)) then return end
     Beep(advice)
 end
 
@@ -547,7 +519,7 @@ local function PlayAdviceSound(advice, lead, candidates)
     -- The heads-up is a number of seconds now; 0 means the player does not
     -- want it at all.
     if lead and CastAheadConfig.LeadFor(candidates) <= 0 and not CastAheadMatch.IsSave(advice) then return end
-    Alert(advice, lead, candidates, CastAheadConfig.Enabled("voice"))
+    Alert(advice, lead, CastAheadConfig.CallSound(advice, candidates))
 end
 
 local function KickTrace(unit, kind, state, candidates, spell, interruptible, advice)
@@ -576,7 +548,8 @@ local function KickTrace(unit, kind, state, candidates, spell, interruptible, ad
         reason = "skip:gate:focus-other"
     elseif FocusOnly() and focus == "secret" then
         reason = "skip:gate:focus-secret"
-    elseif not CastAheadConfig.Enabled("sound") or CastAheadConfig.AllMuted(candidates) then
+    elseif not CastAheadConfig.Enabled("sound") or CastAheadConfig.AllMuted(candidates)
+            or CastAheadConfig.CallSound(advice, candidates) == "off" then
         reason = "skip:sound-off"
     else
         reason = "played"
@@ -2449,7 +2422,7 @@ frame:SetScript("OnEvent", function(_, event, unit, arg2, arg3, arg4)
     if event == "PLAYER_LOGIN" then
         if CastAheadBossAdapter then CastAheadBossAdapter.Connect() end
         if CastAheadDB and CastAheadDB.saveCallsNotice then
-            print("|cff33ff99CastAhead:|r defensive calls are now off by default. Turn them on in /ca - Features.")
+            print("|cff33ff99CastAhead:|r defensive calls are now off by default. Turn them on in Defensives (dungeons) and Raid (raids).")
             CastAheadDB.saveCallsNotice = nil
             noticePending = true
         elseif not noticePending then
@@ -2690,6 +2663,14 @@ function CastAheadCore.BuildCenterBlock(parent, strata)
         -- left edge, so the pair stays centred whatever the words' length.
         line.text:SetPoint("CENTER", line, "CENTER", 25, 0)
         line.icon:SetPoint("RIGHT", line.text, "LEFT", -10, 0)
+        line.target = line:CreateFontString(nil, "OVERLAY")
+        line.target:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 20, "OUTLINE")
+        line.target:SetPoint("LEFT", line.text, "RIGHT", 8, 0)
+        line.target:SetWidth(150)
+        line.target:SetJustifyH("LEFT")
+        line.target:SetWordWrap(false)
+        line.target:SetShadowColor(0, 0, 0, 1)
+        line.target:SetShadowOffset(2, -2)
         line.extra = {}
         for k = 1, 2 do
             local x = line:CreateTexture(nil, "ARTWORK")
@@ -2757,6 +2738,8 @@ function CastAheadCore.ApplyCenterTextScale(f)
         f._textScale = textScale
         for i = 1, #f.lines do
             f.lines[i].text:SetFont(FONT, math.max(10, math.floor(28 * textScale + 0.5)), "OUTLINE")
+            f.lines[i].target:SetFont(FONT, math.max(10, math.floor(20 * textScale + 0.5)), "OUTLINE")
+            f.lines[i].target:SetWidth(math.max(150, 150 * textScale))
         end
     end
 end
@@ -2806,6 +2789,8 @@ local function ToggleMoveCenter(quiet)
         for k = 1, 2 do line.extra[k]:Hide() end
         line.text:SetText("Tank buster  4.0")
         line.text:SetTextColor(1, 0.45, 0.10)
+        line.target:SetText("")
+        line:SetAlpha(1)
         line:Show()
         for i = 2, CENTER_LINES do f.lines[i]:Hide() end
         f.grip:Show()
@@ -2832,8 +2817,10 @@ local function CenterPick(now)
                                                   icons = CastAheadSaves and CastAheadSaves.Icons(advice, c.candidates) or nil }
                 local save = advice == CastAheadMatch.ADVICE.TARGET and CastAheadSaves and c.candidates[1]
                     and CastAheadMatch.SaveAdvice(c.candidates[1])
-                if save then
-                    centerPicks[#centerPicks + 1] = { endAt = c.endAt, advice = save, row = c.row,
+                local named = state.spellTarget == true
+                if save and (named or not CastAheadCore.NamesTarget()) then
+                    centerPicks[#centerPicks].twin = true
+                    centerPicks[#centerPicks + 1] = { endAt = c.endAt, advice = save, row = c.row, named = named,
                                                       icons = CastAheadSaves.Icons(save, c.candidates[1].spell), onlyIfTarget = unit }
                 end
             else
@@ -2866,7 +2853,38 @@ local function CenterPick(now)
         for _, pick in ipairs(CastAheadBurst.Pending(now)) do centerPicks[#centerPicks + 1] = pick end
     end
     table.sort(centerPicks, function(a, b) return a.endAt < b.endAt end)
+    if CastAheadCore.NamesTarget() then CastAheadCore.FitCenterPicks(centerPicks) end
     return centerPicks
+end
+
+function CastAheadCore.NamesTarget()
+    return GetBuildInfo ~= nil and (tonumber((select(4, GetBuildInfo()))) or 0) >= 120200
+end
+
+-- A named line also shows when the cast is aimed at somebody else, so it never
+-- costs another call its place: its "targeted" twin goes first, then the line.
+function CastAheadCore.FitCenterPicks(picks)
+    for _, field in ipairs({ "twin", "onlyIfTarget" }) do
+        for i = #picks, 1, -1 do
+            if #picks <= CENTER_LINES then return end
+            if picks[i][field] then table.remove(picks, i) end
+        end
+    end
+end
+
+-- Whether the line may show. The client says who a cast is aimed at only as a
+-- Secret: 12.1 can hide the line by it, 12.2 refuses that and can only print the name.
+function CastAheadCore.PaintTarget(line, pick)
+    if not CastAheadCore.NamesTarget() then
+        local ok, mine = pcall(PlayerIsSpellTarget, pick.onlyIfTarget)
+        if not (ok and line.SetAlphaFromBoolean) then return false end
+        if pcall(line.SetAlphaFromBoolean, line, mine, 1, 0) then return true end
+        line:SetAlpha(1)
+    end
+    if not pick.named then return false end
+    local ok, name = pcall(UnitSpellTargetName, pick.onlyIfTarget)
+    if not ok or (not IsSecret(name) and name == nil) then return false end
+    return (pcall(line.target.SetFormattedText, line.target, "on %s", name))
 end
 
 -- Lines are hidden one by one as well as the block: a stale line must not
@@ -2898,16 +2916,9 @@ local function PaintCenter(f, picks, now)
             local say = pick.advice.say
             line.text:SetFormattedText("%s  %.1f", say:sub(1, 1):upper() .. say:sub(2), pick.endAt - now)
             line.text:SetTextColor(pick.advice.r, pick.advice.g, pick.advice.b)
-            local ok, mine
-            if pick.onlyIfTarget and PlayerIsSpellTarget and line.SetAlphaFromBoolean then
-                ok, mine = pcall(PlayerIsSpellTarget, pick.onlyIfTarget)
-            end
-            if ok then
-                line:SetAlphaFromBoolean(mine, 1, 0)
-            else
-                line:SetAlpha(pick.onlyIfTarget and 0 or 1)
-            end
-            line:Show()
+            line.target:SetText("")
+            line:SetAlpha(1)
+            line:SetShown(not pick.onlyIfTarget or CastAheadCore.PaintTarget(line, pick))
         else
             line:Hide()
         end
@@ -3234,23 +3245,14 @@ end
 
 
 -- The window's speaker buttons: hear a call exactly as it would play.
--- Deliberately ignores the sound/voice mute switches - an explicit click
--- wants to hear it. `voice` false plays it as the voice switch off would.
-function CastAheadCore.PreviewAdvice(advice, candidates, voice)
-    if advice then Alert(advice, nil, candidates, voice ~= false) end
+-- Deliberately ignores the Sound switch - an explicit click wants to hear it.
+function CastAheadCore.PreviewAdvice(advice, candidates)
+    if advice then Alert(advice, nil, CastAheadConfig.CallSound(advice, candidates)) end
 end
-CastAheadCore.PreviewSound = CastAheadCore.PreviewAdvice
 
--- One entry of the sound picker, before it is picked: a shared-media sound by
--- name, or the spoken call for the Voice entry.
+-- One entry of the sound picker, before it is picked.
 function CastAheadCore.PreviewMedia(name, advice)
-    if not name then
-        if advice and not Voice(advice) then Beep(advice) end
-        return
-    end
-    local lsm = LibStub and LibStub("LibSharedMedia-3.0", true)
-    local sound = lsm and lsm:Fetch("sound", name, true)
-    if sound then PlayMedia(sound) end
+    Alert(advice, nil, CastAheadConfig.SoundFor(name))
 end
 
 -- Test drive: /ca test (or the window's Test button). Runs a scripted

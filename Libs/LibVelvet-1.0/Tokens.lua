@@ -24,6 +24,7 @@ lib.T = {
     well = { 0.078, 0.09, 0.114, 1 },
     wellOn = { 0.157, 0.141, 0.094, 1 },
     tick = { 0.94, 0.80, 0.39 },
+    scrollThumb = { 0.42, 0.44, 0.49, 1 },
 }
 lib.HEADER = lib.T.title
 lib.FLAT = { bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 }

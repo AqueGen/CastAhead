@@ -65,7 +65,7 @@ local function OverrideSummary(entry)
     if own ~= nil then parts[#parts + 1] = own and "Important" or "Not important" end
     if CastAheadConfig.SpellMuted(entry.spell) then parts[#parts + 1] = "Muted" end
     local sound = SpellSound(entry)
-    if sound then parts[#parts + 1] = sound ~= "" and sound or "Own sound: voice" end
+    if sound then parts[#parts + 1] = sound == "" and "Own sound: same as its call" or sound == CastAheadConfig.SOUND_OFF and "No sound" or sound end
     local lead = CastAheadConfig.SpellLead(entry.spell)
     if lead then parts[#parts + 1] = lead > 0 and string.format("Early %ds", lead) or "Early off" end
     return table.concat(parts, ", ")
@@ -97,6 +97,7 @@ local function RunState(entry)
     if not CastAheadMatch.Advice(entry) then return true, false, silent .. "the logs give it no call, so only its icon and timer show." end
     if not CastAheadConfig.Enabled("sound") then return true, false, silent .. "Sound is off in General." end
     if CastAheadConfig.SpellMuted(entry.spell) then return true, false, silent .. "muted on this cast." end
+    if CastAheadConfig.CallSound(CastAheadMatch.Advice(entry), { entry }) == "off" then return true, false, silent .. "its sound is set to Off." end
     return true, true, nil
 end
 CastAheadUI.RunState = RunState
@@ -157,8 +158,8 @@ local COLUMNS = {
     { key = "level", dev = true, header = "Lvl", width = 28, justify = "RIGHT",
       text = function(e) return e.level and tostring(e.level) or "-" end,
       sort = function(e) return e.level or 0 end },
-    { key = "cast", header = "Cast", width = 46, justify = "RIGHT",
-      text = function(e) return string.format("%.1fs%s", e.cast, e.channel and " ch" or "") end,
+    { key = "cast", header = "Cast", width = 72, justify = "RIGHT",
+      text = function(e) return string.format("%.1fs%s", e.cast, e.channel and " channel" or "") end,
       sort = function(e) return e.cast end },
     { key = "cd", header = "Cooldown", width = 84, justify = "RIGHT",
       text = function(e) return (FormatRotation(e)) end,
@@ -295,7 +296,7 @@ local HEADER_TIPS = {
     level = { "Mob level",
         "One of the few things a hostile nameplate still reveals, so it is used to tell apart casts that look identical." },
     cast = { "Cast time",
-        "How long the cast bar runs. |cffffd100ch|r marks a channel." },
+        "How long the cast bar or the channel runs." },
     cd = { "Rotation",
         "Seconds from one start of this cast to the next. Several numbers are a repeating cycle, used in order." },
     first = { "Opener",
@@ -362,7 +363,7 @@ local function PaintEditor()
     local own = SpellSound(e)
     editor.ownSound:SetChecked(own ~= nil)
     editor.sound:SetEnabled(own ~= nil)
-    editor.sound:GenerateMenu()
+    editor.sound:Select(own or "", (own or "") ~= "" and CastAheadOptions.SoundLabel(own) or "Same as its call")
     local lead = CastAheadConfig.SpellLead(e.spell)
     editor.ownLead:SetChecked(lead ~= nil)
     editor.lead:SetEnabled(lead ~= nil)
@@ -475,30 +476,21 @@ local function BuildEditor()
         EditorChanged()
     end)
     editor.ownSound = Check(a, "Own sound", { "TOPLEFT", a, "TOPLEFT", 0, -52 },
-        "A sound in place of the voice for this cast. Unticked, it uses its category's choice from the Sounds tab.")
+        "A sound of its own for this cast, or Off for none. Unticked, it plays like its call on the Sounds page.")
     editor.ownSound:SetScript("OnClick", function(self)
         local e = editor.entry
         SetSpellSound(e, self:GetChecked() and (SpellSound(e) or "") or nil)
         EditorChanged()
     end)
-    editor.sound = CreateFrame("DropdownButton", nil, a, "WowStyle1DropdownTemplate")
-    editor.sound:SetSize(190, WIDGET_HEIGHT)
+    editor.sound = CastAheadWindow.UI.Dropdown(a, function() return CastAheadOptions.SoundOptions("Same as its call") end,
+        190, WIDGET_HEIGHT, function(name)
+            SetSpellSound(editor.entry, name)
+            EditorChanged()
+        end)
     editor.sound:SetPoint("TOPLEFT", a, "TOPLEFT", 24, -76)
-    editor.sound:SetupMenu(function(_, root)
-        local e = editor.entry
-        if not (e and CastAheadOptions and CastAheadOptions.SoundMenu) then return end
-        CastAheadOptions.SoundMenu(root,
-            function()
-                local own = SpellSound(e)
-                if own == nil then return CategorySound(e) end
-                return own ~= "" and own or nil
-            end,
-            function(name)
-                SetSpellSound(e, name or "")
-                EditorChanged()
-            end,
-            CastAheadMatch.Advice(e))
-    end)
+    editor.sound.onPreview = function(name)
+        CastAheadCore.PreviewMedia(name ~= "" and name or CategorySound(editor.entry), CastAheadMatch.Advice(editor.entry))
+    end
 
     editor.colB = CreateFrame("Frame", nil, editor)
     editor.colB:SetSize(COL_W, 80)
@@ -594,8 +586,16 @@ local function CreateHeader(parent, index, column)
         bg:SetColorTexture(1, 1, 1, 0.07)
     end
     button.text = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    button.text:SetAllPoints()
-    button.text:SetJustifyH("CENTER")
+    button.text:SetPoint("CENTER")
+    -- The same triangle as on the drop-downs, four lines tall.
+    button.arrow = {}
+    for i = 0, 3 do
+        local line = button:CreateTexture(nil, "OVERLAY")
+        line:SetPoint("TOP", button.text, "RIGHT", 8, 2 - i)
+        line:SetColorTexture(1, 0.82, 0)
+        line:Hide()
+        button.arrow[i + 1] = line
+    end
 
     local tip = HEADER_TIPS[column.key]
     if tip then
@@ -765,7 +765,7 @@ end
 -- outcome shows by where a row sits.
 local SECTIONS = {
     { key = "call", title = "In combat with a call" },
-    { key = "silent", title = "In combat without sound", why = "muted, no call for it, or Sound is off in General" },
+    { key = "silent", title = "In combat without sound", why = "muted, set to Off, no call for it, or Sound is off in General" },
     { key = "hidden", title = "Hidden in combat",
       why = "switched off, not important with Important casts only, or not for your role - hover a row" },
 }
@@ -824,11 +824,11 @@ function Refresh()
     for i = 1, #headers do
         local column = tableColumns[i]
         if column.header then
-            local arrow = ""
-            if sortKey == column.key then
-                arrow = sortDescending and " |cffffd100v|r" or " |cffffd100^|r"
+            headers[i].text:SetText("|cffaaaaaa" .. column.header .. "|r")
+            for j, line in ipairs(headers[i].arrow) do
+                line:SetSize(sortDescending and 9 - 2 * j or 2 * j - 1, 1)
+                line:SetShown(sortKey == column.key)
             end
-            headers[i].text:SetText("|cffaaaaaa" .. column.header .. "|r" .. arrow)
         end
     end
 
@@ -912,13 +912,10 @@ function Refresh()
     for i = 1, #list do
         if Starred(list[i]) then starred = starred + 1 end
     end
-    local dungeons = 0
-    for _ in pairs(CastAheadData) do dungeons = dungeons + 1 end
-    local summary = string.format("%d of %d casts listed, %d important | %d dungeons in the database",
-        #list, total, starred, dungeons)
+    local summary = string.format("%d of %d casts listed, %d important", #list, total, starred)
     -- Both outputs off looks exactly like a broken addon, so say it plainly.
     if not CastAheadConfig.Enabled("nameplates") and not CastAheadConfig.Enabled("timeline") then
-        summary = "|cffff3333Both outputs are off - nothing will be shown in combat|r"
+        summary = "|cffff3333Both outputs are off - nothing shows in combat|r"
     end
     CastAheadWindow.SetFooter(summary)
     -- A table cut for the panel has nothing to scroll sideways to.
@@ -933,7 +930,7 @@ local function Build(page)
     host = page
     local search = CreateFrame("EditBox", nil, host, "SearchBoxTemplate")
     search:SetSize(SEARCH_WIDTH, WIDGET_HEIGHT)
-    search:SetPoint("TOPLEFT", host, "TOPLEFT", 6, 0)
+    CastAheadWindow.Pin(host, search, "TOPLEFT", host, "TOPLEFT", 6, 0)
     search:SetAutoFocus(false)
     search:SetScript("OnTextChanged", function(self)
         SearchBoxTemplate_OnTextChanged(self)
@@ -942,7 +939,7 @@ local function Build(page)
     end)
 
     listButton = CastAheadWindow.Button(host, "Play list", 80, false)
-    listButton:SetPoint("LEFT", search, "RIGHT", 8, 0)
+    CastAheadWindow.Pin(host, listButton, "LEFT", search, "RIGHT", 8, 0)
     listButton:SetScript("OnClick", function()
         if CastAheadCore and CastAheadCore.Test then
             CastAheadCore.Test(CastAheadWindow.Dungeon(), DisplayOrder())
@@ -956,8 +953,8 @@ local function Build(page)
     end)
     listButton:SetScript("OnLeave", GameTooltip_Hide)
     local hint = host:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    hint:SetPoint("LEFT", listButton, "RIGHT", 12, 0)
-    hint:SetText("Click a cast to change its settings")
+    CastAheadWindow.Pin(host, hint, "LEFT", listButton, "RIGHT", 12, 0)
+    hint:SetText("Click a cast to edit it")
     CastAheadUI.RefreshTest()
 
     sideScroll, tableFrame = CastAheadWindow.SideScroll(host, TABLE_TOP)

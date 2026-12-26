@@ -22,7 +22,7 @@ W.ICON = "Interface\\AddOns\\CastAhead\\Media\\icon"
 local T = W.THEME
 local DEFAULT_W, DEFAULT_H = 1200, 640
 local TITLE_H, MENU_W, FOOTER_H = 26, 120, 20
-local ENTRY_H, HEADER_H, GAP, PAD, SCROLLBAR_W = 20, 18, 4, 8, 24
+local ENTRY_H, HEADER_H, GAP, PAD, SCROLLBAR_W = 20, 18, 4, 8, 18
 local PER_ROW = 4
 local GROUPS = { "Settings", "Dungeon", "Raid", "Feedback" }
 local SCALE_STEPS = { 75, 100, 125, 150 }
@@ -34,7 +34,7 @@ W.FLAT = FLAT
 local RAID_DIFFICULTIES = { { 14, "Normal" }, { 15, "Heroic" }, { 16, "Mythic" } }
 local RAID_DEFAULT = 15
 -- Pages from older versions, so a saved page name still opens something.
-local MOVED = { Bursts = "RaidGuide", RaidDefensives = "RaidGuide", Defensives = "Features" }
+local MOVED = { Saves = "Guide", RaidSaves = "RaidGuide", Bursts = "RaidGuide", RaidDefensives = "RaidGuide", Features = "Defensives" }
 
 local frame, titleBar, titleAnchor, scaleDrop, menu, content, grid, raidGrid, scroll, footerText, footerHint
 local pages, order, headers, dungeonButtons, raidButtons = {}, {}, {}, {}, {}
@@ -63,8 +63,8 @@ end
 
 local NOTICE_W, NOTICE_PAD, NOTICE_ICON = 360, 14, 18
 local DEFENSIVES_OFF = {
-    text = "Defensive calls are now off by default, so they were switched off once for everyone, in dungeons and in raids.\n\nTurn them on in Features.",
-    button = "Open settings", page = "Features",
+    text = "Defensive calls are now off by default, so they were switched off once for everyone, in dungeons and in raids.\n\nTurn them on in Defensives (dungeons) and Raid (raids).",
+    button = "Open settings", page = "Defensives",
 }
 -- Shown once after an update, never on a new install. Only changes that
 -- change how a run plays out go here; raise `id` for each new message.
@@ -76,9 +76,9 @@ W.NEWS = {
         .. "On: only your focus target gets kick calls. Other mobs get no kick calls. If you have no focus, every mob gets them.\n"
         .. "Off: every mob gets kick calls.\n\n"
         .. "- The addon is often silent on the first cast of a mob. It starts with the second cast.\n\n"
-        .. "Turn the focus switch on here, or later in General - Sound.",
+        .. "Turn the focus switch on here, or later in General.",
     button = "Turn it on", enable = "kickFocusOnly",
-    done = "kick calls only for your focus are on. Turn them off in /ca - General - Sound.",
+    done = "kick calls only for your focus are on. Turn them off in /ca - General.",
 }
 local notice
 
@@ -153,7 +153,7 @@ function W.ShowUpdateNotice(message)
     notice:Show()
 end
 
-local SPEC_W, SPEC_MIN_W, SPEC_GAP, SPEC_BAR_H, CLASS_W, MAX_SPECS = 150, 60, 4, 28, 150, 4
+local SPEC_W, SPEC_MIN_W, SPEC_GAP, SPEC_BAR_H, CLASS_W, CLASS_NARROW_W, MAX_SPECS = 150, 60, 4, 28, 150, 110, 4
 local specBars = {}
 
 local function Specs()
@@ -178,8 +178,16 @@ function W.PaintSpecBars()
     local viewing = CastAheadSaves and CastAheadSaves.ViewSpecID()
     local specs = Specs()
     for _, bar in ipairs(specBars) do
-        if bar.pick and bar.pick.GenerateMenu then bar.pick:GenerateMenu() end
-        local room = (bar.width() or 0) - bar.left - (#specs - 1) * SPEC_GAP
+        local width, left = bar.width() or 0, bar.x
+        if bar.pick then
+            local wide = left + CLASS_W + #specs * (SPEC_W + SPEC_GAP) <= width
+            local classW = wide and CLASS_W or CLASS_NARROW_W
+            left = left + classW + SPEC_GAP
+            bar.pick:SetWidth(classW)
+            bar.pick:SetPoint("TOPLEFT", bar.parent, "TOPLEFT", bar.x, -bar.y)
+            bar.pick:Select(CastAheadSaves.ViewClassID())
+        end
+        local room = width - left - (#specs - 1) * SPEC_GAP
         local w = room > 0 and #specs > 0 and math.max(SPEC_MIN_W, math.min(SPEC_W, math.floor(room / #specs))) or SPEC_W
         for i, b in ipairs(bar) do
             local spec = specs[i]
@@ -188,7 +196,7 @@ function W.PaintSpecBars()
                 b:SetWidth(w)
                 b.label:SetWidth(w - 8)
                 b:ClearAllPoints()
-                b:SetPoint("TOPLEFT", bar.parent, "TOPLEFT", bar.left + (i - 1) * (w + SPEC_GAP), -bar.y)
+                b:SetPoint("TOPLEFT", bar.parent, "TOPLEFT", left + (i - 1) * (w + SPEC_GAP), -bar.y)
                 b.specID = spec.id
                 b:SetText(string.format("|T%s:14|t %s", spec.icon or "", spec.name or ""))
                 local on = spec.id == viewing
@@ -199,33 +207,27 @@ function W.PaintSpecBars()
     end
 end
 
-local function ClassPick(parent, x, y, onPick)
+local function ClassPick(parent, onPick)
     if not (GetNumClasses and C_CreatureInfo and C_CreatureInfo.GetClassInfo) then return nil end
-    local pick = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
-    pick:SetSize(CLASS_W, ENTRY_H + 4)
-    pick:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y + 2)
-    pick:SetupMenu(function(_, root)
+    local pick = UI.Dropdown(parent, function()
+        local out = {}
         for classID = 1, GetNumClasses() do
             local info = C_CreatureInfo.GetClassInfo(classID)
-            if info then
-                root:CreateRadio(info.className,
-                    function() return CastAheadSaves.ViewClassID() == classID end,
-                    function()
-                        CastAheadSaves.SetViewClass(classID)
-                        if onPick then onPick() end
-                        W.PaintSpecBars()
-                    end)
-            end
+            if info then out[#out + 1] = { text = info.className, value = classID } end
         end
+        return out
+    end, CLASS_W, ENTRY_H, function(classID)
+        CastAheadSaves.SetViewClass(classID)
+        if onPick then onPick() end
+        W.PaintSpecBars()
     end)
     return pick
 end
 
 function W.SpecBar(parent, x, y, onPick, roomFromParentLeft)
     if not CastAheadSaves then return 0 end
-    local bar = { parent = parent, y = y, width = roomFromParentLeft or function() return parent:GetWidth() end }
-    bar.pick = ClassPick(parent, x, y, onPick)
-    bar.left = x + (bar.pick and CLASS_W + SPEC_GAP or 0)
+    local bar = { parent = parent, x = x, y = y, width = roomFromParentLeft or function() return parent:GetWidth() end }
+    bar.pick = ClassPick(parent, onPick)
     for i = 1, MAX_SPECS do
         local b = W.Button(parent, "", SPEC_W)
         b.label:SetWordWrap(false)
@@ -255,6 +257,7 @@ function W.ApplyScale(target)
     if not target then return end
     local scale = CastAheadConfig.Number("uiScale", SCALE_DEFAULT, SCALE_MIN, SCALE_MAX) / 100
     target:SetScale(scale)
+    if scaleDrop then scaleDrop:Select(scale * 100, math.floor(scale * 100 + 0.5) .. "%") end
     -- A small screen at a large scale must not push the cap under the minimum
     local maxW = math.max(UIParent:GetWidth() / scale, W.MIN_W)
     local maxH = math.max(UIParent:GetHeight() / scale, W.MIN_H)
@@ -413,23 +416,17 @@ local function Build()
     close:SetScript("OnClick", function() frame:Hide() end)
     titleAnchor = close
 
-    scaleDrop = CreateFrame("DropdownButton", nil, titleBar, "WowStyle1DropdownTemplate")
-    scaleDrop:SetSize(80, ENTRY_H)
+    local scales = {}
+    for i, value in ipairs(SCALE_STEPS) do scales[i] = { text = value .. "%", value = value } end
+    scaleDrop = UI.Dropdown(titleBar, scales, 80, ENTRY_H, function(value)
+        CastAheadConfig.Set("uiScale", value ~= SCALE_DEFAULT and value or nil)
+        W.ApplyScale()
+    end)
     scaleDrop:SetPoint("RIGHT", close, "LEFT", -PAD, 0)
     local scaleText = titleBar:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     scaleText:SetPoint("RIGHT", scaleDrop, "LEFT", -6, 0)
     scaleText:SetTextColor(unpack(T.muted))
     scaleText:SetText("Scale")
-    local function Scale() return CastAheadConfig.Number("uiScale", SCALE_DEFAULT, SCALE_MIN, SCALE_MAX) end
-    scaleDrop:SetupMenu(function(_, root)
-        for _, value in ipairs(SCALE_STEPS) do
-            root:CreateRadio(value .. "%", function() return Scale() == value end, function()
-                CastAheadConfig.Set("uiScale", value ~= SCALE_DEFAULT and value or nil)
-                W.ApplyScale()
-            end)
-        end
-    end)
-
     menu = CreateFrame("Frame", nil, frame)
     menu:SetPoint("TOPLEFT", titleBar, "BOTTOMLEFT", 0, -1)
     menu:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, FOOTER_H)
@@ -451,13 +448,13 @@ local function Build()
     footerLine:SetHeight(1)
     footerLine:SetColorTexture(unpack(T.line))
     local madeIn = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    madeIn:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(PAD + 16), 5)
+    madeIn:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", PAD, 5)
     madeIn:SetText("|cFF0057B7Made|r |cFFFFD700in Ukraine|r")
     footerHint = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    footerHint:SetPoint("BOTTOMRIGHT", madeIn, "BOTTOMLEFT", -2 * PAD, 0)
+    footerHint:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(PAD + 16), 5)
     footerHint:SetTextColor(unpack(T.muted))
     footerText = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    footerText:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", PAD, 5)
+    footerText:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", MENU_W + PAD, 5)
     footerText:SetPoint("RIGHT", footerHint, "LEFT", -2 * PAD, 0)
     footerText:SetJustifyH("LEFT")
     footerText:SetWordWrap(false)
@@ -502,7 +499,7 @@ local function Build()
         LayoutGrid(width)
     end)
 
-    scroll = CreateFrame("ScrollFrame", nil, content, "UIPanelScrollFrameTemplate")
+    scroll = UI.ScrollFrame(content)
     local function FitHosts(width)
         for _, p in ipairs(order) do
             if p.host then p.host:SetWidth(width) end
@@ -588,9 +585,18 @@ function W.Register(name, group, build, refresh, before, ownBar, label)
     end
 end
 
+local function FirstShown(group)
+    for _, p in ipairs(order) do
+        if p.group == group and p.shown then return p.name end
+    end
+    if group ~= "Settings" then return FirstShown("Settings") end
+end
+
 function W.Show(name)
-    local page = pages[name]
+    local page = pages[MOVED[name] or name]
+    if page and not page.shown then page = pages[FirstShown(page.group)] end
     if not page then return end
+    name = page.name
     if not frame then Build() end
     frame:Show()
     current = name
@@ -624,14 +630,8 @@ function W.Show(name)
     Saved().page = name
     W.SetFooter("")
     W.SetFooterHint("")
+    W.Repin(page.host)
     page.refresh()
-end
-
-local function FirstShown(group)
-    for _, p in ipairs(order) do
-        if p.group == group and p.shown then return p.name end
-    end
-    if group ~= "Settings" then return FirstShown("Settings") end
 end
 
 function W.Toggle()
@@ -639,11 +639,9 @@ function W.Toggle()
         frame:Hide()
         return
     end
-    local savedName = CastAheadDB and CastAheadDB.window and CastAheadDB.window.page
-    local saved = pages[MOVED[savedName] or savedName]
-    local name = saved and (saved.shown and saved.name or FirstShown(saved.group))
-        or current or FirstShown("Settings")
-    if name then W.Show(name) end
+    local saved = CastAheadDB and CastAheadDB.window and CastAheadDB.window.page
+    if not pages[MOVED[saved] or saved] then saved = nil end
+    W.Show(saved or current or FirstShown("Settings"))
 end
 
 function W.SetMenuShown(name, shown)
@@ -696,6 +694,20 @@ function W.SideScroll(host, top)
     end)
     side:SetScript("OnSizeChanged", function(self) W.SideHint(self, child) end)
     return side, child
+end
+
+local pins = setmetatable({}, { __mode = "k" })
+
+-- For anything set to its page only once, when the page is built. In the game such a region can stay without a rect
+-- until its point is set again, so Repin does that every time the page is laid out.
+function W.Pin(page, region, ...)
+    pins[page] = pins[page] or {}
+    table.insert(pins[page], { region, ... })
+    region:SetPoint(...)
+end
+
+function W.Repin(page)
+    for _, pin in ipairs(pins[page] or {}) do pin[1]:SetPoint(unpack(pin, 2)) end
 end
 
 W.GROUPS = GROUPS

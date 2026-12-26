@@ -1,6 +1,6 @@
 -- Copyright (c) 2026 AqueGen. All rights reserved. See LICENSE.
 local testButton
-local DUNGEON_PAGES = { Casts = true, Saves = true, Guide = true, RaidGuide = true, RaidSaves = true }
+local DUNGEON_PAGES = { Casts = true, Guide = true, RaidGuide = true }
 
 -- Stored as nil when on, false when off, so a fresh profile defaults to on.
 local function SetOption(key, enabled)
@@ -50,9 +50,7 @@ end
 function CastAheadUI.RefreshTabs()
     CastAheadWindow.SetMenuShown("Development", CastAheadConfig.Dev())
     local raid = CastAheadConfig.Get("raidMode") == true
-    CastAheadWindow.SetMenuShown("Features", true)
     CastAheadWindow.SetMenuShown("RaidGuide", raid)
-    CastAheadWindow.SetMenuShown("RaidSaves", raid)
 end
 
 -- Opens the window if it is closed, then selects a page. Used by the slash
@@ -79,7 +77,7 @@ function CastAheadWindow.titleButtons(add)
     testButton:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:SetText("Test drive all", 1, 1, 1)
-        GameTooltip:AddLine("Play the selected dungeon's calls with nothing pulled, through the outputs switched on in General: icons on any nameplate in front of you, the centre call, the timeline, the voice and the sounds. Features that are switched on join in with samples of their own. Each feature also has its own Test button on the Features page. Click again to stop.", nil, nil, nil, true)
+        GameTooltip:AddLine("Play the selected dungeon's calls with nothing pulled, through the outputs switched on in General: icons on any nameplate in front of you, the centre call, the timeline, the voice and the sounds. Features that are switched on join in with samples of their own. Each feature also has its own Test button on the Defensives and Raid pages. Click again to stop.", nil, nil, nil, true)
         GameTooltip:Show()
     end)
     testButton:SetScript("OnLeave", GameTooltip_Hide)

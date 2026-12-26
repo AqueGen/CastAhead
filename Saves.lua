@@ -49,7 +49,7 @@ local memo = {}
 function S.ListFor(spec) return store.ListFor(spec, "def") end
 function S.List() return store.List("def") end
 
--- The Guide and Saves pages can read any spec of any class without the
+-- The Guide pages can read any spec of any class without the
 -- player changing spec; calls and lists still follow the real one.
 local viewSpec, viewClass
 
@@ -402,16 +402,6 @@ local function Cadence(r)
     return #parts > 0 and table.concat(parts, ", ") or nil
 end
 
-local function Icon(texture) return texture and ("|T" .. texture .. ":16|t ") or "" end
-
-local function Link(kind, id, text) return string.format("|H%s:%d|h%s|h", kind, id, text) end
-
-local function ButtonLink(b)
-    local text = Icon(b.icon) .. ButtonName(b)
-    if b.kind == "item" and b.id then return Link("item", b.id, text) end
-    return Link("spell", b.kind == "item" and b.use or b.id, text)
-end
-
 local function WindowText(r)
     local w = r.window
     if not w then return "" end
@@ -435,48 +425,45 @@ local function WindowText(r)
         before, ButtonName(best), math.floor(d + 0.5), cover or "the main hit")
 end
 
-local function GuideLine(r)
-    local names = {}
-    for _, b in ipairs(r.buttons) do names[#names + 1] = ButtonLink(b) end
-    local press = #names > 0 and table.concat(names, ", then ") or "no button in your list"
-    local line = string.format("- %s from %s (heard by: %s): %s - %s", Link("spell", r.id, Icon(SpellTexture(r.id)) .. r.name),
-        r.mob or "?", Heard(r.trigger), r.say, press)
+local function Upper(text) return text:sub(1, 1):upper() .. text:sub(2) end
+
+-- What changes the reading of a hit, for the line under it; nil when nothing does.
+local function HitNote(r)
+    local notes = {}
+    local t = r.trigger
+    if not (t.cast or t.bar or t.debuff) then notes[#notes + 1] = "No call: CastAhead has no way to notice this hit" end
     local wins = r.wins and M.ADVICE[r.wins]
-    if wins then line = line .. string.format(" (%s comes first)", wins.say) end
-    if r.ep then line = line .. string.format(". Takes about %d%% of your health at +20", r.ep) end
-    local cadence = Cadence(r)
-    if cadence then line = line .. ". Comes " .. cadence end
-    return line .. WindowText(r)
+    if wins then notes[#notes + 1] = Upper(wins.say) .. " comes first" end
+    local window = WindowText(r):gsub("^%p?%s*", "")
+    if window ~= "" then notes[#notes + 1] = Upper(window) end
+    for _, extra in ipairs(r.notes or {}) do notes[#notes + 1] = extra end
+    return #notes > 0 and table.concat(notes, ". ") or nil
 end
 
-S.EP_NOTE = "Damage is the share of your health one whole hit takes (its DoT, pulses and stacks included), "
+S.EP_NOTE = "Health is the share of your health one whole hit takes (its DoT, pulses and stacks included), "
     .. "typical for your role, at +20, the level calls are judged at."
-S.RAID_EP_NOTE = "Damage is the share of your health taken in the worst 8 seconds while the debuff is on you, in top-player fights."
+S.RAID_EP_NOTE = "Health is the share of your health taken in the worst 8 seconds while the debuff is on you, in top-player fights."
+S.RAID_CAVEAT = "Debuff calls and burst phases come from top-player logs and may not match your group."
+S.BURST_CAVEAT = "Burst phases come from top-player logs and may not match your group."
 
-local GREY, SECTION = "|cffaaaaaa", "|cff8fb8ff"
-local NOTHING = GREY .. "- nothing calls a defensive for your role|r"
-local RAID_CAVEAT = GREY .. "Debuff calls and burst phases come from top-player logs and may not match your group.|r"
-local BURST_CAVEAT = GREY .. "Burst phases come from top-player logs and may not match your group.|r"
+local NOTHING = "Nothing calls a defensive for your role."
+local NO_ROLE = "No specialization role - pick a spec to see your defensives."
 
--- A defensive line while its calls are off: one grey colour, links kept.
-local function Dim(line)
-    return GREY .. line:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") .. "|r"
+local function HitItem(r, when, off)
+    return { kind = "hit", id = r.id, name = r.name, mob = r.mob ~= r.boss and r.mob or nil, say = r.say, buttons = r.buttons,
+             when = when, ep = r.ep, note = HitNote(r), heard = Heard(r.trigger),
+             lead = r.trigger.bar and not r.window and r.lead or nil, off = off }
 end
 
--- A boss block shared by both guides: the heading, its Defensive lines, then its Burst lines.
--- Defensive lines are greyed when `off`.
-local function BossBlock(lines, name, defensive, burst, off)
-    if #lines > 0 then lines[#lines + 1] = "" end
-    lines[#lines + 1] = "Boss: " .. name
-    if defensive then
-        local section = SECTION .. "  Defensive|r"
-        lines[#lines + 1] = off and Dim(section) or section
-        if #defensive == 0 then defensive = { NOTHING } end
-        for _, line in ipairs(defensive) do lines[#lines + 1] = off and Dim(line) or line end
-    end
+-- The guide pages are lists of items: "head" a boss or Trash, "hit" one hit with its call, "skip" a debuff that was
+-- checked and gets no call, "burst" the burst heading, "text" a plain line. `off` greys an item while its calls are off.
+local function BossBlock(items, name, defensive, burst, off, empty)
+    items[#items + 1] = { kind = "head", text = "Boss: " .. name }
+    if not (defensive[1] and defensive[1].kind == "hit") then items[#items + 1] = { kind = "text", text = empty, off = off } end
+    for _, item in ipairs(defensive) do items[#items + 1] = item end
     if burst then
-        lines[#lines + 1] = SECTION .. "  Burst|r"
-        for _, line in ipairs(burst) do lines[#lines + 1] = line end
+        items[#items + 1] = { kind = "burst", text = "Burst" }
+        for _, line in ipairs(burst) do items[#items + 1] = { kind = "text", text = (line:gsub("^%s+", "")) } end
     end
 end
 
@@ -485,41 +472,31 @@ local function DungeonName(instanceID)
     return data and data.name
 end
 
-function S.GuideText(instanceID)
-    local lines = S.GuideLines(instanceID)
-    if #lines > 0 then
-        local head = {}
-        if CastAheadConfig.DungeonSaves() then head[#head + 1] = S.EP_NOTE end
-        if CastAheadConfig.BurstCalls() then head[#head + 1] = BURST_CAVEAT end
-        return table.concat(head, "\n") .. (#head > 0 and "\n\n" or "") .. table.concat(lines, "\n")
-    end
-end
-
-function S.GuideLines(instanceID)
-    local off = not CastAheadConfig.DungeonSaves()
+function S.Guide(instanceID)
+    local off, burstOn = not CastAheadConfig.DungeonSaves(), CastAheadConfig.BurstCalls()
     local groups, order, trash = {}, {}, {}
     local function Group(name)
         if not groups[name] then groups[name], order[#order + 1] = {}, name end
         return groups[name]
     end
     for _, r in ipairs(S.ViewRows(instanceID)) do
-        table.insert(r.boss ~= "" and Group(r.boss) or trash, GuideLine(r))
+        table.insert(r.boss ~= "" and Group(r.boss) or trash, HitItem(r, Cadence(r), off))
     end
     -- The key burst table lists every boss of the dungeon, windows or not.
-    local bursts, burstOn = {}, CastAheadConfig.BurstCalls()
+    local bursts = {}
     for _, b in ipairs(CastAheadBurst and CastAheadBurst.Bosses and CastAheadBurst.Bosses(8, DungeonName(instanceID)) or {}) do
         Group(b.name)
         if burstOn then bursts[b.name] = CastAheadBurst.BossLines(b.list) end
     end
     table.sort(order)
-    local lines = {}
-    for _, name in ipairs(order) do BossBlock(lines, name, groups[name], bursts[name], off) end
+    local items, empty = {}, S.ViewRole() and NOTHING or NO_ROLE
+    for _, name in ipairs(order) do BossBlock(items, name, groups[name], bursts[name], off, empty) end
     if #trash > 0 then
-        if #lines > 0 then lines[#lines + 1] = "" end
-        lines[#lines + 1] = off and Dim("Trash") or "Trash"
-        for _, line in ipairs(trash) do lines[#lines + 1] = off and Dim(line) or line end
+        items[#items + 1] = { kind = "head", text = "Trash" }
+        for _, item in ipairs(trash) do items[#items + 1] = item end
     end
-    return lines
+    if #items == 0 then items[1] = { kind = "text", text = empty, off = off } end
+    return items
 end
 
 local SKIP = {
@@ -530,44 +507,48 @@ local SKIP = {
     few = function() return "too few logged cases to judge" end,
 }
 
-local function SpellLink(id, entry)
-    return Link("spell", id, Icon(SpellTexture(id)) .. (entry.name or SpellName(id)))
-end
-
--- The debuff lines for one raid boss on a difficulty: the role's calls, then what was checked and is not called.
-local function RaidDefensiveLines(entries, difficultyID, role)
+-- The debuffs of one raid boss on a difficulty: the role's calls, then what was checked and is not called.
+local function RaidHits(entries, difficultyID, role, off)
     -- Which dispels a spec knows is only known for the one being played.
-    local own = S.ViewSpecID() == S.SpecID()
-    local calls, skips = {}, {}
+    local spec = S.ViewSpecID()
+    local own = spec == S.SpecID()
+    local calls, skips, buttons = {}, {}, nil
     for _, item in ipairs(entries) do
         local id, entry = item.id, item.entry
-        local row = entry[difficultyID]
+        local row, name = entry[difficultyID], entry.name or SpellName(id)
         if row and row[role] then
-            local advice = own and M.AuraAdvice({ [role] = true, dispel = entry.dispel, raid = true }) or M.ADVICE[M.SaveKey({ [role] = true, raid = true }, role)]
-            local delay = M.IsSave(advice) and row.delay or 0
-            local when = delay > 0 and string.format("about %d s after it lands", delay) or "as it lands"
+            buttons = buttons or ViewButtons(spec)
+            local save = M.ADVICE[M.SaveKey({ [role] = true, raid = true }, role)]
+            local advice = own and M.AuraAdvice({ [role] = true, dispel = entry.dispel, raid = true }) or save
+            local first = not M.IsSave(advice)
+            local delay = first and 0 or row.delay or 0
+            local notes = {}
             if not own and role == "HEALER" and entry.dispel then
-                when = when .. string.format(" (dispel %s instead if your spec removes it)", entry.dispel:lower())
+                notes[1] = string.format("Dispel %s instead if your spec removes it", entry.dispel:lower())
             end
-            calls[#calls + 1] = string.format("- %s: %s %s - takes about %d%% of your health%s", SpellLink(id, entry),
-                advice.say, when, row.ep and row.ep[role] or 0,
-                row.heroic and " (judged on Heroic: top players rarely get it on this difficulty)" or "")
+            if row.heroic then notes[#notes + 1] = "Judged on Heroic: top players rarely get it on this difficulty" end
+            calls[#calls + 1] = HitItem({ id = id, name = name, boss = entry.boss, say = save.say, buttons = FitsRow(buttons, row),
+                ep = row.ep and row.ep[role], trigger = { debuff = true }, wins = first and advice.key or nil, notes = notes },
+                delay > 0 and string.format("about %d s after it lands", delay) or "as it lands", off)
         else
             local skip = entry.skip and entry.skip[difficultyID]
             local e = skip and skip[role == "TANK" and "tank" or "other"]
             if e and SKIP[e.reason] then
-                skips[#skips + 1] = string.format("%s- %s: no call - %s|r", GREY, SpellLink(id, entry), SKIP[e.reason](e))
+                skips[#skips + 1] = { kind = "skip", id = id, name = name, text = "No call - " .. SKIP[e.reason](e), off = off }
             end
         end
     end
-    table.sort(calls)
-    table.sort(skips)
-    for _, line in ipairs(skips) do calls[#calls + 1] = line end
+    local function ByName(a, b)
+        if a.name ~= b.name then return a.name < b.name end
+        return a.id < b.id
+    end
+    table.sort(calls, ByName)
+    table.sort(skips, ByName)
+    for _, item in ipairs(skips) do calls[#calls + 1] = item end
     return calls
 end
 
--- Every raid boss on a difficulty, each with its Defensive and Burst sections.
-function S.RaidGuideLines(difficultyID)
+function S.RaidGuide(difficultyID)
     local off, burst = not CastAheadConfig.RaidSaves(), CastAheadConfig.BurstCalls()
     local role = S.ViewRole()
     local bosses = {}
@@ -595,45 +576,15 @@ function S.RaidGuideLines(difficultyID)
     local list = {}
     for _, b in pairs(bosses) do list[#list + 1] = b end
     table.sort(list, function(a, b) return a.name < b.name end)
-    local lines = {}
+    local normal = difficultyID == 14
+    local empty = normal and "No defensive data for Normal." or role and NOTHING or NO_ROLE
+    local items = {}
     for _, b in ipairs(list) do
-        local def = difficultyID == 14 and { GREY .. "- no defensive data for Normal|r" }
-            or role and RaidDefensiveLines(b.entries, difficultyID, role)
-            or { GREY .. "- no specialization role - pick a spec|r" }
-        BossBlock(lines, b.name, def, burst and (b.burst or { GREY .. "  burst on the pull, then on cooldown|r" }), off)
+        BossBlock(items, b.name, not normal and role and RaidHits(b.entries, difficultyID, role, off) or {},
+            burst and (b.burst or CastAheadBurst.BossLines({})), off, empty)
     end
-    return lines
-end
-
-function S.RaidGuideText(difficultyID)
-    local lines = S.RaidGuideLines(difficultyID)
-    local head = RAID_CAVEAT .. (CastAheadConfig.RaidSaves() and ("\n" .. GREY .. S.RAID_EP_NOTE .. "|r") or "")
-    return head .. "\n\n" .. table.concat(lines, "\n")
-end
-
--- The Saves table for a raid difficulty: the viewed role's debuff calls in the dungeon rows' shape.
-function S.ViewRaidRows(difficultyID)
-    local out = {}
-    local role, spec = S.ViewRole(), S.ViewSpecID()
-    if not role then return out end
-    local own, buttons = spec == S.SpecID(), nil
-    for id, entry in pairs(CastAheadRaidDefensives or {}) do
-        local row = entry[difficultyID]
-        if row and row[role] then
-            buttons = buttons or ViewButtons(spec)
-            local advice = own and M.AuraAdvice({ [role] = true, dispel = entry.dispel, raid = true })
-            out[#out + 1] = {
-                id = id, name = entry.name or SpellName(id), boss = entry.boss or "?", mob = entry.boss,
-                trigger = { debuff = true },
-                lead = advice and not M.IsSave(advice) and 0 or row.delay,
-                ep = row.ep and row.ep[role],
-                wins = advice and not M.IsSave(advice) and advice.key or nil,
-                buttons = FitsRow(buttons, row),
-            }
-        end
-    end
-    table.sort(out, ViewOrder)
-    return out
+    if #items == 0 then items[1] = { kind = "text", text = empty, off = off } end
+    return items
 end
 
 local SOUND_ROOT = "Interface\\AddOns\\CastAhead\\Sounds\\en\\"
@@ -652,11 +603,14 @@ local function Blocked()
         or (C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown())
 end
 
-local function PickedFile(advice)
-    local name = CastAheadDB and CastAheadDB.sounds and CastAheadDB.sounds[advice.sound or advice.key]
-    local lsm = name and LibStub and LibStub("LibSharedMedia-3.0", true)
-    local sound = lsm and lsm:Fetch("sound", name, true)
-    return type(sound) == "string" and sound or nil
+-- The file the game plays when a debuff lands; nil for silence. A pick has no silence at its start to wait
+-- out `delay`, so a delayed call keeps our clip while there is a voice.
+local function AuraFile(advice, delay)
+    local kind, media = CastAheadConfig.CallSound(advice)
+    if kind == "off" then return nil end
+    local spoken = CastAheadConfig.PlayMode() ~= "beep"
+    if type(media) == "string" and (delay == 0 or not spoken) then return media end
+    return spoken and SOUND_ROOT .. advice.file .. (delay > 0 and "_d" .. delay or "") .. ".ogg" or nil
 end
 
 -- In a raid only the current difficulty's raid debuffs, elsewhere the dungeon aura rows.
@@ -687,13 +641,11 @@ local function RegisterAuraSounds()
     auraPending = false
     ClearAuraSounds()
     if not (CastAheadConfig.SaveCalls() and CastAheadConfig.Enabled("sound")) then return end
-    local voice = CastAheadConfig.Enabled("voice")
     for spellID, row in pairs(AuraRows()) do
         local advice = M.AuraAdvice(row, CastAheadPriority and CastAheadPriority[spellID])
         -- The delay times a defensive; a dispel is best right away.
         local delay = advice and M.IsSave(advice) and row.delay or 0
-        local picked = advice and (delay == 0 or not voice) and PickedFile(advice)
-        local file = advice and (picked or voice and SOUND_ROOT .. advice.file .. (delay > 0 and "_d" .. delay or "") .. ".ogg")
+        local file = advice and AuraFile(advice, delay)
         if file then
             local ok, id = pcall(C_UnitAuras.AddAuraSound, Enum.UnitAuraSoundTrigger.Added, {
                 unitToken = "player", spellID = spellID, soundFileName = file, outputChannel = CastAheadConfig.SoundChannel() })
@@ -762,7 +714,9 @@ end
 function S.LastFiredAt() return lastFiredAt end
 function S.LastCalledAt() return lastCalledAt end
 
-local function Audible(c) return not CastAheadConfig.AllMuted(c.candidates) end
+local function Audible(c)
+    return not CastAheadConfig.AllMuted(c.candidates) and CastAheadConfig.CallSound(c.advice, c.candidates) ~= "off"
+end
 
 function S.NextFireAt(now)
     local soonest

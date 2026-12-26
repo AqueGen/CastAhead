@@ -1,7 +1,7 @@
 -- Copyright (c) 2026 AqueGen. All rights reserved. See LICENSE.
 CastAheadOptions = {}
 
-CastAheadOptions.TABS = { "General", "Sounds", "Features", "Development", "Report" }
+CastAheadOptions.TABS = { "General", "Sounds", "Defensives", "RaidFeatures", "Development", "Report" }
 local panels = {}
 local T = CastAheadWindow.THEME
 local UI = CastAheadWindow.UI
@@ -37,6 +37,7 @@ end
 
 -- Shown groups stack in one column; a hidden one leaves no gap.
 function CastAheadOptions.RelayoutGroups(panel)
+    CastAheadWindow.Repin(panel)
     local top = panel.flowTop or 6
     if type(top) == "function" then top = top() end
     local y, layout = 0, Layout(panel)
@@ -53,7 +54,7 @@ end
 
 -- Forward declarations: Build calls these, and Lua resolves a local by
 -- what it holds at call time, so they must exist as upvalues before it runs.
-local BuildGeneral, BuildSounds, BuildFeatures, BuildDevelopment, BuildReport
+local BuildGeneral, BuildSounds, BuildDefensives, BuildRaidFeatures, BuildDevelopment, BuildReport
 -- Widgets are painted once, when a panel is first built, but storage can
 -- change behind their back: the /ca anchor|grow|offset|center slash commands
 -- and the setup mode all write it. Every widget that displays stored state
@@ -71,7 +72,7 @@ local function BuildSlider(panel, spec)
     slider:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 6, -8)
     for point, text in pairs({ LEFT = spec.low or tostring(spec.min), RIGHT = spec.high or tostring(spec.max) }) do
         local edge = slider:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        edge:SetPoint("TOP", slider.track, "BOTTOM" .. point, 0, -6)
+        edge:SetPoint("TOP", slider.track, "BOTTOM" .. point, 0, -11)
         edge:SetTextColor(unpack(T.muted))
         edge:SetText(text)
     end
@@ -164,8 +165,6 @@ local SWITCHES = {
         tip = "When BigWigs hides the game's timeline, show the predictions as BigWigs bars. A BigWigs update may break this." },
     sound = { label = "Sound",
         tip = "Master switch for everything the addon plays." },
-    voice = { label = "Voice",
-        tip = "Speak the response out loud: \"tank buster\", \"dodge\", \"kick\"." },
     kickFocusOnly = { label = "Kick calls only for my focus", defaultOff = true },
     fixedSpacing = { label = "Fixed spacing", defaultOff = true,
         tip = "Space icons evenly, whatever the word length. Two long words side by side may overlap." },
@@ -435,6 +434,8 @@ local function WarningStrip(read, on, blocked)
         end,
         paint = function(canvas, isOn)
             local value = math.min(read(), STRIP_SCALE)
+            canvas.line:SetShown(value > 0)
+            canvas.cast:SetShown(value > 0)
             canvas.line:SetColorTexture(unpack(T.muted))
             if isOn then
                 canvas.cast:SetColorTexture(1, 0.2, 0.2)
@@ -447,8 +448,9 @@ local function WarningStrip(read, on, blocked)
             canvas.tick:SetPoint("TOP", canvas, "TOPLEFT", STRIP_W * (1 - value / STRIP_SCALE), -3)
             canvas.tick:SetShown(value > 0)
             canvas.caption:SetText(value > 0 and string.format("warning %ds before", value) or "")
-            canvas:SetSize(STRIP_W, 34)
-            return STRIP_W, 34
+            local h = value > 0 and 34 or 1
+            canvas:SetSize(STRIP_W, h)
+            return STRIP_W, h
         end,
         on = function() return read() > 0 and (not on or on()) end,
         off = function()
@@ -485,6 +487,12 @@ local function BuildSwitch(panel, key, point, onClick, label)
     return box
 end
 CastAheadOptions.BuildSwitch = BuildSwitch
+
+local function Choices(names)
+    local out = {}
+    for i, name in ipairs(names) do out[i] = { text = name, value = name } end
+    return out
+end
 
 local function BuildPlacement(panel, point)
     local anchorLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -526,36 +534,20 @@ local function BuildPlacement(panel, point)
     local growLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     growLabel:SetPoint("TOPLEFT", square, "TOPRIGHT", 16, -2)
     growLabel:SetText("Grow")
-    local growDropdown = CreateFrame("DropdownButton", nil, panel, "WowStyle1DropdownTemplate")
-    growDropdown:SetSize(110, 24)
+    local growDropdown = UI.Dropdown(panel, Choices({ "auto", "left", "down", "right", "up" }), 110, 24, CastAheadUI.SetGrowth)
     growDropdown:SetPoint("TOPLEFT", growLabel, "BOTTOMLEFT", 0, -4)
-    growDropdown:SetupMenu(function(_, root)
-        for _, direction in ipairs({ "auto", "left", "down", "right", "up" }) do
-            root:CreateRadio(direction,
-                function() return (CastAheadConfig.Get("grow") or "auto") == direction end,
-                function() CastAheadUI.SetGrowth(direction) end)
-        end
-    end)
-    table.insert(refreshers, function() growDropdown:GenerateMenu() end)
+    table.insert(refreshers, function() growDropdown:Select(CastAheadConfig.Get("grow") or "auto") end)
     return square, growDropdown
 end
 CastAheadOptions.BuildPlacement = BuildPlacement
 
 local function BuildStrata(panel, point)
-    local strataDropdown = CreateFrame("DropdownButton", nil, panel, "WowStyle1DropdownTemplate")
-    strataDropdown:SetSize(150, 24)
-    strataDropdown:SetPoint(unpack(point))
-    strataDropdown:SetupMenu(function(_, root)
-        for _, name in ipairs(CastAheadConfig.STRATA) do
-            root:CreateRadio(name,
-                function() return CastAheadConfig.Strata() == name end,
-                function()
-                    CastAheadConfig.Set("strata", name ~= CastAheadConfig.STRATA_DEFAULT and name or nil)
-                    Redraw()
-                end)
-        end
+    local strataDropdown = UI.Dropdown(panel, Choices(CastAheadConfig.STRATA), 150, 24, function(name)
+        CastAheadConfig.Set("strata", name ~= CastAheadConfig.STRATA_DEFAULT and name or nil)
+        Redraw()
     end)
-    table.insert(refreshers, function() strataDropdown:GenerateMenu() end)
+    strataDropdown:SetPoint(unpack(point))
+    table.insert(refreshers, function() strataDropdown:Select(CastAheadConfig.Strata()) end)
     strataDropdown:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Layer", 1, 1, 1)
@@ -623,16 +615,36 @@ end
 
 local function OnOff(on) return on and "on" or "off" end
 
+local SOUND_ROWS = { "KICK", "CC", "TANK", "AOE", "DODGE", "FRONTAL", "TARGET", "DISPEL",
+    "POISON", "CURSE", "MAGIC", "DISEASE", "BLEED", "SOOTHE", "PURGE", "SWITCH", "ADDS", "ALERT",
+    "DEFENSIVE", "SOON", "BURST" }
+local PLAY_MODES = { { text = "Voice", value = "voice" }, { text = "Game speech", value = "speech" }, { text = "Beep", value = "beep" } }
+local PLAY_NAMES = {}
+for _, mode in ipairs(PLAY_MODES) do PLAY_NAMES[mode.value] = mode.text end
+
+local function SoundPick(key)
+    local name = CastAheadDB and CastAheadDB.sounds and CastAheadDB.sounds[key]
+    return name ~= "" and name or nil
+end
+
+local function OwnSounds()
+    local n = 0
+    for _, key in ipairs(SOUND_ROWS) do if SoundPick(key) then n = n + 1 end end
+    return n
+end
+
 -- Groups in reading order: what is announced at all first, then the places
 -- it is drawn. Each group carries its own on/off switch, so nothing has to be
 -- traced across the page.
 function BuildGeneral(panel)
     local setup = CastAheadWindow.Button(panel, "Size and position", 160)
-    setup:SetPoint("TOPLEFT", panel, "TOPLEFT", COL_X, -8)
+    CastAheadWindow.Pin(panel, setup, "TOPLEFT", panel, "TOPLEFT", COL_X, -8)
     setup:SetScript("OnClick", function() CastAheadSetup.Enter() end)
     local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    hint:SetPoint("LEFT", setup, "RIGHT", 12, 0)
+    CastAheadWindow.Pin(panel, hint, "LEFT", setup, "RIGHT", 12, 0)
     hint:SetTextColor(0.67, 0.67, 0.67)
+    hint:SetJustifyH("LEFT")
+    Column(panel, function(w) hint:SetWidth(w - 172) end)
     hint:SetText("Best done near training dummies, so the icons show on real nameplates.")
     local function PaintSetup(_, event)
         local fighting = event == "PLAYER_REGEN_DISABLED" or (event ~= "PLAYER_REGEN_ENABLED" and InCombatLockdown())
@@ -645,24 +657,6 @@ function BuildGeneral(panel)
     table.insert(refreshers, PaintSetup)
     panel.flowTop = 40
 
-    local how = BuildGroup(panel, "Limits", 60)
-    local howText = how:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    howText:SetJustifyH("LEFT")
-    howText:SetTextColor(0.8, 0.8, 0.8)
-    howText:SetSpacing(3)
-    howText:SetPoint("TOPLEFT", how, "TOPLEFT", 10, -26)
-    howText:SetPoint("RIGHT", how, "RIGHT", -10, 0)
-    howText:SetText("- The addon is often silent on the first cast of a mob. It starts with the second cast.\n"
-        .. "- If you always interrupt a mob, the addon may say nothing for that mob.\n"
-        .. "- Some calls are wrong: about 5 to 8 calls in 100.")
-    how:SetScript("OnSizeChanged", function(self)
-        local height = 26 + howText:GetStringHeight() + 10
-        if math.abs(self:GetHeight() - height) > 0.5 then
-            self:SetHeight(height)
-            panel:Relayout()
-        end
-    end)
-
     local what = BuildGroup(panel, "What to call out", 262)
     local whatStage = BuildStage(panel, what)
     local function Filtered()
@@ -673,8 +667,10 @@ function BuildGeneral(panel)
         { "TOPLEFT", what, "TOPLEFT", 10, -26 }, Filtered)
     local role = BuildSwitch(panel, "roleFilter",
         { "TOPLEFT", important, "BOTTOMLEFT", 0, -4 }, Filtered)
+    local focusOnly = BuildSwitch(panel, "kickFocusOnly", { "TOPLEFT", role, "BOTTOMLEFT", 0, -4 }, Filtered)
+    local kickNote = Note(panel, focusOnly, "On: only your enemy focus gets kick calls. No focus, or a friendly or dead one: every mob gets them.")
     local timeline = BuildSwitch(panel, "timeline",
-        { "TOPLEFT", role, "BOTTOMLEFT", 0, -4 }, OutputChanged)
+        { "TOPLEFT", kickNote, "BOTTOMLEFT", 0, -4 }, OutputChanged)
     local timelineNote = Note(panel, timeline, "Puts the predictions on the game's encounter timeline.")
     local PaintTimelineOff
     local bigwigs = BuildSwitch(panel, "bigwigsBars",
@@ -731,66 +727,7 @@ function BuildGeneral(panel)
         on = function() return true end,
         off = "",
     })
-    whatStage.Picture(lead, WarningStrip(CastAheadConfig.Lead))
-    -- The box is as tall as what it holds: the warning line takes room only while it
-    -- has something to say, and the slider moves up under the switches when it does not
-    function PaintTimelineOff()
-        local off = C_EncounterTimeline and C_EncounterTimeline.IsFeatureEnabled
-            and not C_EncounterTimeline.IsFeatureEnabled()
-        local bigWigs = type(BigWigsLoader) == "table"
-        bigwigs:SetShown(bigWigs)
-        local last = bigWigs and bigwigs or timelineNote
-        local text
-        if off and bigWigs and not CastAheadConfig.Enabled("bigwigsBars") then
-            text = "BigWigs has the game's timeline off: tick Show in BigWigs bars, or turn on its Blizzard timeline."
-        elseif off and not bigWigs then
-            text = "The game's timeline is switched off."
-        end
-        timelineOff:ClearAllPoints()
-        timelineOff:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 4, -2)
-        timelineOff:SetWidth(ColumnW(panel) - 24)
-        timelineOff:SetText(text or "")
-        timelineOff:SetShown(text ~= nil)
-        leadLabel:ClearAllPoints()
-        leadLabel:SetPoint("TOPLEFT", text and timelineOff or last, "BOTTOMLEFT", text and 2 or 6, -10)
-        local switches = bigWigs and 4 or 3
-        whatStage.Fit(26 + switches * 26 + timelineNote:GetStringHeight() + 2
-            + (text and timelineOff:GetStringHeight() + 2 or 0) + 92)
-    end
-    PaintTimelineOff()
-    table.insert(refreshers, PaintTimelineOff)
-
-    local audio = BuildGroup(panel, "Sound", 126)
-    local audioStage = BuildStage(panel, audio)
-    local sound = BuildSwitch(panel, "sound", { "TOPLEFT", audio, "TOPLEFT", 10, -26 }, RedrawAndSaves)
-    local soundNote = Note(panel, sound, "Plays the call sound. Off silences the addon.")
-    local voice = BuildSwitch(panel, "voice", { "TOPLEFT", soundNote, "BOTTOMLEFT", 0, -4 }, RedrawAndSaves)
-    local voiceNote = Note(panel, voice, "Speaks the call out loud.")
-    local focusOnly = BuildSwitch(panel, "kickFocusOnly", { "TOPLEFT", voiceNote, "BOTTOMLEFT", 0, -4 }, function()
-        Redraw()
-        audioStage.Paint()
-    end)
-    local kickNote = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    kickNote:SetJustifyH("LEFT")
-    kickNote:SetTextColor(0.7, 0.7, 0.7)
-    kickNote:SetSpacing(3)
-    kickNote:SetPoint("TOPLEFT", focusOnly, "BOTTOMLEFT", 4, -2)
-    Column(panel, function(w) kickNote:SetWidth(w - 24) end)
-    kickNote:SetText("On: only your enemy focus gets kick calls. No focus, or a friendly or dead one: every mob gets them.\n"
-        .. "Off: every mob gets kick calls.")
-    local function FitAudio()
-        audioStage.Fit(26 + 3 * focusOnly:GetHeight() + 2 * 4 + soundNote:GetStringHeight() + voiceNote:GetStringHeight()
-            + 3 * 2 + kickNote:GetStringHeight() + 12)
-    end
-    table.insert(refreshers, FitAudio)
-    local KICK = CastAheadMatch.ADVICE.KICK
-    local soundPlay = CastAheadWindow.Button(panel, "Play", 44)
-    Column(panel, function(w) soundPlay:SetPoint("LEFT", sound, "LEFT", w - 10 - 52, 0) end)
-    soundPlay:SetScript("OnClick", function() CastAheadCore.PreviewSound(KICK, nil, CastAheadConfig.Enabled("voice")) end)
-    local voicePlay = CastAheadWindow.Button(panel, "Play", 44)
-    Column(panel, function(w) voicePlay:SetPoint("LEFT", voice, "LEFT", w - 10 - 52, 0) end)
-    voicePlay:SetScript("OnClick", function() CastAheadCore.PreviewMedia(nil, KICK) end)
-    audioStage.Picture(focusOnly, {
+    whatStage.Picture(focusOnly, {
         build = function(canvas)
             canvas.kicks, canvas.plates, canvas.speakers = {}, {}, {}
             for i, name in ipairs({ "Focus", "Other mob" }) do
@@ -832,7 +769,54 @@ function BuildGeneral(panel)
         on = function() return true end,
         off = "",
     })
-    FitAudio()
+    whatStage.Picture(lead, WarningStrip(CastAheadConfig.Lead))
+    -- The box is as tall as what it holds: the warning line takes room only while it
+    -- has something to say, and the slider moves up under the switches when it does not
+    function PaintTimelineOff()
+        local off = C_EncounterTimeline and C_EncounterTimeline.IsFeatureEnabled
+            and not C_EncounterTimeline.IsFeatureEnabled()
+        local bigWigs = type(BigWigsLoader) == "table"
+        bigwigs:SetShown(bigWigs)
+        local last = bigWigs and bigwigs or timelineNote
+        local text
+        if off and bigWigs and not CastAheadConfig.Enabled("bigwigsBars") then
+            text = "BigWigs has the game's timeline off: tick Show in BigWigs bars, or turn on its Blizzard timeline."
+        elseif off and not bigWigs then
+            text = "The game's timeline is switched off."
+        end
+        timelineOff:ClearAllPoints()
+        timelineOff:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 4, -2)
+        timelineOff:SetWidth(ColumnW(panel) - 24)
+        timelineOff:SetText(text or "")
+        timelineOff:SetShown(text ~= nil)
+        leadLabel:ClearAllPoints()
+        leadLabel:SetPoint("TOPLEFT", text and timelineOff or last, "BOTTOMLEFT", text and 2 or 6, -10)
+        local switches = bigWigs and 5 or 4
+        whatStage.Fit(26 + switches * 26 + kickNote:GetStringHeight() + timelineNote:GetStringHeight() + 4
+            + (text and timelineOff:GetStringHeight() + 2 or 0) + 92)
+    end
+    PaintTimelineOff()
+    table.insert(refreshers, PaintTimelineOff)
+
+    local audio = BuildGroup(panel, "Sound", 98)
+    local sound = BuildSwitch(panel, "sound", { "TOPLEFT", audio, "TOPLEFT", 10, -26 }, RedrawAndSaves)
+    local soundNote = Note(panel, sound, "Plays the call sound. Off silences the addon.")
+    local soundTest = CastAheadWindow.Button(panel, "Test", 60)
+    soundTest:SetPoint("TOPRIGHT", audio, "TOPRIGHT", -10, -26)
+    soundTest:SetScript("OnClick", function() CastAheadCore.PreviewAdvice(CastAheadMatch.ADVICE.KICK) end)
+    local rule = Note(panel, soundNote, "")
+    rule:SetPoint("TOPLEFT", soundNote, "BOTTOMLEFT", 0, -10)
+    Column(panel, function(w) rule:SetWidth(w - 140) end)
+    local openSounds = CastAheadWindow.Button(panel, "Open Sounds", 110)
+    openSounds:SetPoint("RIGHT", audio, "RIGHT", -10, 0)
+    openSounds:SetPoint("TOP", rule, "TOP", 0, 4)
+    openSounds:SetScript("OnClick", function() CastAheadUI.ShowTab("Sounds") end)
+    table.insert(refreshers, function()
+        local own = OwnSounds()
+        rule:SetText("Calls play: " .. PLAY_NAMES[CastAheadConfig.PlayMode()]
+            .. (own > 0 and string.format(", %d with a sound of %s own", own, own == 1 and "its" or "their") or ""))
+        audio:SetHeight(26 + sound:GetHeight() + 2 + soundNote:GetStringHeight() + 10 + math.max(rule:GetStringHeight(), 16) + 10)
+    end)
 
     local plates = BuildGroup(panel, "Nameplate icons", 124)
     local platesStage = BuildStage(panel, plates)
@@ -901,19 +885,19 @@ function BuildGeneral(panel)
         "Off - no call in the middle of the screen"))
 
     local features = BuildGroup(panel, "Features", 78)
-    for i, read in ipairs({
-        function() return "Defensive calls: " .. (CastAheadConfig.DungeonSaves() and "On" or "Off") end,
-        function()
+    for i, row in ipairs({
+        { page = "Defensives", open = "Open Defensives", read = function() return "Defensive calls: " .. (CastAheadConfig.DungeonSaves() and "On" or "Off") end },
+        { page = "RaidFeatures", open = "Open Raid", read = function()
             if not SwitchOn("raidMode") then return "Raid (experimental): Off" end
             return "Raid: defensive " .. OnOff(CastAheadConfig.RaidSaves()) .. ", burst " .. OnOff(CastAheadConfig.BurstCalls())
-        end,
+        end },
     }) do
         local text = features:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         text:SetPoint("TOPLEFT", features, "TOPLEFT", 10, -30 - (i - 1) * 24)
-        local open = CastAheadWindow.Button(panel, "Open", 60)
+        local open = CastAheadWindow.Button(panel, row.open, 110)
         open:SetPoint("TOPRIGHT", features, "TOPRIGHT", -10, -26 - (i - 1) * 24)
-        open:SetScript("OnClick", function() CastAheadOptions.ShowFeatures() end)
-        table.insert(refreshers, function() text:SetText(read()) end)
+        open:SetScript("OnClick", function() CastAheadUI.ShowTab(row.page) end)
+        table.insert(refreshers, function() text:SetText(row.read()) end)
     end
 
     local extra = BuildGroup(panel, "Advanced", 97)
@@ -934,6 +918,24 @@ function BuildGeneral(panel)
     end
     table.insert(refreshers, FitExtra)
     FitExtra()
+
+    local how = BuildGroup(panel, "Limits", 60)
+    local howText = how:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    howText:SetJustifyH("LEFT")
+    howText:SetTextColor(0.8, 0.8, 0.8)
+    howText:SetSpacing(3)
+    howText:SetPoint("TOPLEFT", how, "TOPLEFT", 10, -26)
+    howText:SetPoint("RIGHT", how, "RIGHT", -10, 0)
+    howText:SetText("- The addon is often silent on the first cast of a mob. It starts with the second cast.\n"
+        .. "- If you always interrupt a mob, the addon may say nothing for that mob.\n"
+        .. "- Some calls are wrong: about 5 to 8 calls in 100.")
+    how:SetScript("OnSizeChanged", function(self)
+        local height = 26 + howText:GetStringHeight() + 10
+        if math.abs(self:GetHeight() - height) > 0.5 then
+            self:SetHeight(height)
+            panel:Relayout()
+        end
+    end)
 end
 
 local function DevButton(panel, label, width, point, command, tip)
@@ -955,7 +957,7 @@ end
 -- One switch records everything; the rest of the page only looks at it.
 function BuildDevelopment(panel)
     local intro = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    intro:SetPoint("TOPLEFT", panel, "TOPLEFT", COL_X, -6)
+    CastAheadWindow.Pin(panel, intro, "TOPLEFT", panel, "TOPLEFT", COL_X, -6)
     intro:SetJustifyH("LEFT")
     intro:SetWordWrap(true)
     intro:SetText("|cffaaaaaaRecord everything: combat log in dungeons, key journal, enemy casts. Nothing on this page changes what the addon calls out.|r")
@@ -1016,7 +1018,7 @@ local function EntryLabel(e)
     return IconLabel(icon, name)
 end
 
-local LIST_MIN_ROWS, LIST_ROW_H = 4, 20
+local LIST_MIN_ROWS, LIST_ROW_H, LIST_X = 4, 20, 16
 local LIST_TOP = -48
 local LIST_FOOT = 92
 
@@ -1057,30 +1059,18 @@ local function BuildButtonList(panel, store, key, title, emptyText)
         Refresh()
     end
 
-    local function RowMenu(owner, i)
-        if not (MenuUtil and MenuUtil.CreateContextMenu) or not store.EditList(key)[i] then return end
-        MenuUtil.CreateContextMenu(owner, function(_, root)
-            root:CreateButton("Remove", function() Remove(i) end)
-        end)
-    end
-
     local rows = {}
     local function Row(i)
         if rows[i] then return rows[i] end
         local y = LIST_TOP - (i - 1) * LIST_ROW_H
-        local hit = CreateFrame("Button", nil, group)
-        hit:SetSize(COL_W - 92, LIST_ROW_H)
-        hit:SetPoint("TOPLEFT", group, "TOPLEFT", 8, y)
-        hit:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-        hit:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-        hit:SetScript("OnClick", function(self) RowMenu(self, i) end)
         local text = group:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         text:SetPoint("TOPLEFT", group, "TOPLEFT", 12, y - 4)
         text:SetWidth(COL_W - 98)
         text:SetJustifyH("LEFT")
         text:SetWordWrap(false)
-        local remove = CastAheadWindow.Button(group, "X", 20)
-        remove:SetPoint("TOPRIGHT", group, "TOPLEFT", COL_W - 8, y)
+        local remove = CastAheadWindow.Button(group, "X", LIST_X)
+        remove:SetHeight(LIST_X)
+        remove:SetPoint("TOPRIGHT", group, "TOPLEFT", COL_W - 11, y - (LIST_ROW_H - LIST_X) / 2)
         remove:SetScript("OnClick", function() Remove(i) end)
         local function Arrow(dir, x, step, tip)
             local b = CreateFrame("Button", nil, group)
@@ -1110,7 +1100,7 @@ local function BuildButtonList(panel, store, key, title, emptyText)
         end
         local up = Arrow("Up", -54, -1, "Move up: called before the one above")
         local down = Arrow("Down", -31, 1, "Move down")
-        rows[i] = { text = text, remove = remove, hit = hit, up = up, down = down }
+        rows[i] = { text = text, remove = remove, up = up, down = down }
         return rows[i]
     end
 
@@ -1120,25 +1110,18 @@ local function BuildButtonList(panel, store, key, title, emptyText)
     addBoxes[#addBoxes + 1] = box
     local add = CastAheadWindow.Button(group, "Add", 56)
     add:SetPoint("LEFT", box, "RIGHT", 6, 0)
-    local pick = CreateFrame("DropdownButton", nil, group, "WowStyle1DropdownTemplate")
-    pick:SetSize(COL_W - 28, 24)
-    pick:SetPoint("TOPLEFT", box, "BOTTOMLEFT", -6, -6)
-    if pick.SetDefaultText then pick:SetDefaultText("Add from list") end
-    pick:SetupMenu(function(_, root)
-        local entries = store.Addable(key)
-        if #entries == 0 then
-            root:CreateTitle("Nothing left to add")
-            return
-        end
-        for _, e in ipairs(entries) do
-            root:CreateButton(EntryLabel(e), function()
-                local copy = { unpack(store.EditList(key)) }
-                copy[#copy + 1] = type(e) == "table" and { use = e.use } or e
-                store.SetList(key, copy)
-                Refresh()
-            end)
-        end
+    local pick = UI.Dropdown(group, function()
+        local out = {}
+        for i, e in ipairs(store.Addable(key)) do out[i] = { text = EntryLabel(e), value = e } end
+        return out
+    end, COL_W - 28, 24, function(e)
+        local copy = { unpack(store.EditList(key)) }
+        copy[#copy + 1] = type(e) == "table" and { use = e.use } or e
+        store.SetList(key, copy)
+        Refresh()
+        return false
     end)
+    pick:SetPoint("TOPLEFT", box, "BOTTOMLEFT", -6, -6)
     local reason = group:CreateFontString(nil, "OVERLAY", "GameFontRedSmall")
     reason:SetPoint("TOPLEFT", pick, "BOTTOMLEFT", 0, -6)
     reason:SetWidth(COL_W - 24)
@@ -1176,7 +1159,6 @@ local function BuildButtonList(panel, store, key, title, emptyText)
             local row = Row(i)
             row.text:SetText(list[i] and EntryLabel(list[i]) or "")
             row.remove:SetShown(list[i] ~= nil)
-            row.hit:SetShown(list[i] ~= nil)
             row.up:SetShown(list[i] ~= nil)
             row.down:SetShown(list[i] ~= nil)
             row.up:SetEnabled(i > 1)
@@ -1190,6 +1172,9 @@ local function BuildButtonList(panel, store, key, title, emptyText)
         group:SetHeight(ListHeight(n))
         panel:Relayout()
         reason:SetText("")
+        local left = #store.Addable(key) > 0
+        pick:SetPlaceholder(left and "Add from list" or "Nothing left to add")
+        pick:SetEnabled(left)
     end
     table.insert(refreshers, Paint)
     table.insert(listRefreshers, Paint)
@@ -1242,7 +1227,8 @@ local function Caveat(parent, text, kind)
 end
 
 -- A Test button at the right end of a feature's row shows that feature alone.
-local function TestButton(panel, switch, indent, tip, run)
+-- `on()` is the switch that the sample itself needs.
+local function TestButton(panel, switch, indent, tip, on, run)
     local button = CastAheadWindow.Button(panel, "Test", 44)
     Column(panel, function(w) button:SetPoint("LEFT", switch, "LEFT", w - 10 - indent - 52, 0) end)
     button:SetScript("OnClick", function()
@@ -1251,25 +1237,36 @@ local function TestButton(panel, switch, indent, tip, run)
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Test", 1, 1, 1)
-        GameTooltip:AddLine(tip, nil, nil, nil, true)
+        GameTooltip:AddLine(on() and tip or "Switch it on first.", nil, nil, nil, true)
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", GameTooltip_Hide)
+    button:SetMotionScriptsWhileDisabled(true)
+    local function Paint()
+        button:SetEnabled(on())
+        button:SetAlpha(on() and 1 or OFF_ALPHA)
+    end
+    table.insert(refreshers, Paint)
+    Paint()
     return button
 end
 
 -- A section's header switch turns its feature on. While it is off the rest of
 -- the section is dimmed and stays editable.
-local function BuildRaidSection(panel)
-    local group = BuildGroup(panel, nil, 150, true)
+function BuildRaidFeatures(panel)
+    local group = BuildGroup(panel, nil, 150)
     local stage = BuildStage(panel, group)
     local raid = BuildSwitch(panel, "raidMode", { "TOPLEFT", group, "TOPLEFT", 10, -6 }, CastAheadOptions.RaidSavesChanged)
     raid.text:SetTextColor(unpack(T.gold))
-    local raidNote = Note(panel, raid, "Turns raid calls on. Experimental.")
-    local raidSaves = BuildSwitch(panel, "raidSaves", { "TOPLEFT", raidNote, "BOTTOMLEFT", 16, -4 }, CastAheadOptions.RaidSavesChanged)
+    local raidSaves = BuildSwitch(panel, "raidSaves", { "TOPLEFT", raid, "BOTTOMLEFT", 16, -4 }, CastAheadOptions.RaidSavesChanged)
     local savesLine = Note(panel, raidSaves, "Calls a defensive for a dangerous boss debuff on you.")
     local bursts = BuildSwitch(panel, "burstCalls", { "TOPLEFT", savesLine, "BOTTOMLEFT", 0, -4 }, CastAheadOptions.RaidSavesChanged)
-    local burstLine = Note(panel, bursts, "Healers get their own phases for group cooldowns. Other bosses: no call. Burst soon: timed phases only.")
+    local burstLine = Note(panel, bursts, "Calls only bosses with a burst phase in the Guide, never the burst on the pull. Healers get their own phases for group cooldowns. "
+        .. "Burst soon comes only before phases with a set time. Turned back on in a fight, some burst calls wait for the next boss.")
+    Column(panel, function(w)
+        savesLine:SetWidth(w - 36)
+        burstLine:SetWidth(w - 36)
+    end)
     local burstSoon, soonLabel = BuildSlider(panel, {
         key = "burstLeadSeconds",
         default = 0,
@@ -1287,32 +1284,35 @@ local function BuildRaidSection(panel)
         return lead > 0 and string.format("burst soon %ds before", lead) or nil
     end))
     TestButton(panel, bursts, 16, "A sample \"burst soon\", then \"burst now\" with its countdown.",
-        function() return CastAheadCore.FeatureTest("burst") end)
+        CastAheadConfig.BurstCalls, function() return CastAheadCore.FeatureTest("burst") end)
     local function Paint()
         local alpha = SwitchOn("raidMode") and 1 or OFF_ALPHA
         for _, w in ipairs({ raidSaves, bursts, burstSoon, soonLabel, savesLine, burstLine }) do w:SetAlpha(alpha) end
-        -- Three switch rows with their notes, the slider caption, the slider and its end labels.
-        stage.Fit(6 + 3 * raid:GetHeight() + 2 * 4 + raidNote:GetStringHeight() + savesLine:GetStringHeight()
-            + burstLine:GetStringHeight() + 3 * 2 + 8 + soonLabel:GetStringHeight() + 12 + burstSoon:GetHeight() + 14 + 10)
+        -- Three switch rows, two notes, the slider caption, the slider and its end labels.
+        stage.Fit(6 + 3 * raid:GetHeight() + 2 * 4 + savesLine:GetStringHeight()
+            + burstLine:GetStringHeight() + 2 * 2 + 8 + soonLabel:GetStringHeight() + 12 + burstSoon:GetHeight() + 14 + 10)
     end
     table.insert(refreshers, Paint)
     Paint()
-    return group
+
+    local shared = BuildGroup(panel, nil, 48)
+    local text = shared:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    text:SetJustifyH("LEFT")
+    text:SetPoint("LEFT", shared, "LEFT", 10, 0)
+    text:SetPoint("RIGHT", shared, "RIGHT", -130, 0)
+    text:SetTextColor(unpack(T.muted))
+    text:SetText("Boss mod calls, early warning and buttons come from Defensives.")
+    local open = CastAheadWindow.Button(shared, "Open Defensives", 110)
+    open:SetPoint("RIGHT", shared, "RIGHT", -10, 0)
+    open:SetScript("OnClick", function() CastAheadUI.ShowTab("Defensives") end)
 end
 
--- The raid section closes the page, `above` pixels under the end of the grouped flow.
-local function PlaceRaid(panel, raid, y, above)
-    PlaceGroup(panel, raid, y + above + COL_GAP, Layout(panel))
-    return above + COL_GAP + raid:GetHeight()
-end
-
-function BuildFeatures(panel)
+function BuildDefensives(panel)
     if not CastAheadSaves then
         local note = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        note:SetPoint("TOPLEFT", panel, "TOPLEFT", COL_X, -6)
+        CastAheadWindow.Pin(panel, note, "TOPLEFT", panel, "TOPLEFT", COL_X, -6)
         note:SetText("Restart the game to finish the CastAhead update - defensive calls are off until then.")
-        local raid = BuildRaidSection(panel)
-        panel.flowBottom = function(y) return PlaceRaid(panel, raid, y, note:GetStringHeight() + 10) end
+        panel.flowBottom = function() return note:GetStringHeight() + 10 end
         return
     end
     local group = BuildGroup(panel, nil, DEFENSIVES_H)
@@ -1330,7 +1330,7 @@ function BuildFeatures(panel)
     local stage = BuildStage(panel, group)
     stage.Picture(calls, SmallCenterPicture("DEFENSIVE", CastAheadConfig.DungeonSaves, "Off - no defensive calls"))
     TestButton(panel, calls, 0, "One sample defensive call with your buttons, in the centre and out loud.",
-        function() return CastAheadCore.FeatureTest("defensive") end)
+        CastAheadConfig.SaveCalls, function() return CastAheadCore.FeatureTest("defensive") end)
     local bossLine = Note(panel, boss, "Adds calls for boss abilities DBM or BigWigs announce.")
     local sharedLine = Note(panel, bossLine, "Boss mods, early warning and buttons also apply to raid defensive calls.")
     local status = Note(panel, sharedLine, "")
@@ -1353,7 +1353,7 @@ function BuildFeatures(panel)
     local store = CastAheadSaves.Store
     local list = BuildButtonList(panel, store, "def", "Defensive", "Empty - no defensive call")
     CastAheadWindow.SpecBar(list, 0, -SPEC_BAR_PAD, Refresh, function()
-        return (panel:GetRight() or 0) - (list:GetLeft() or 0)
+        return (panel:GetRight() or 0) - COL_X - (list:GetLeft() or 0)
     end)
     panel:HookScript("OnSizeChanged", CastAheadWindow.PaintSpecBars)
     list.flowPad = SPEC_BAR_PAD
@@ -1371,7 +1371,6 @@ function BuildFeatures(panel)
     note:SetJustifyV("TOP")
     note:SetWordWrap(true)
     note:SetText("|cffaaaaaaNo shipped defensive lists for this specialization.|r")
-    local raid = BuildRaidSection(panel)
     panel.flowBottom = function(y)
         local width, h = math.max(panel:GetWidth() - 2 * COL_X, 1), 0
         if note:IsShown() then
@@ -1381,7 +1380,7 @@ function BuildFeatures(panel)
             h = note:GetStringHeight() + 10
         end
         if caveat.text:IsShown() then h = h + 10 + caveat.Place(COL_X, y + h + 10, width) end
-        return PlaceRaid(panel, raid, y, h)
+        return h
     end
 
     Paint = function()
@@ -1402,10 +1401,6 @@ function BuildFeatures(panel)
     end
     table.insert(refreshers, Paint)
     table.insert(listRefreshers, Paint)
-end
-
-function CastAheadOptions.ShowFeatures()
-    CastAheadUI.ShowTab("Features")
 end
 
 local BURST_DIFFICULTIES = { { 14, "Normal" }, { 15, "Heroic" }, { 16, "Mythic" }, { 8, "Keys" } }
@@ -1492,15 +1487,9 @@ local function SortedBy(list, field)
     return list
 end
 
-local function Radios(root, values, field, after)
-    for _, v in ipairs(values) do
-        root:CreateRadio(v, function() return pick[field] == v end, function() pick[field] = v after() end)
-    end
-end
-
 function BuildReport(panel)
     local intro = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    intro:SetPoint("TOPLEFT", panel, "TOPLEFT", COL_X, -6)
+    CastAheadWindow.Pin(panel, intro, "TOPLEFT", panel, "TOPLEFT", COL_X, -6)
     intro:SetJustifyH("LEFT")
     intro:SetText("|cffaaaaaaPick what it is about, finish the text in the box, copy all of it and paste it into a new GitHub issue or a CurseForge comment. No names of people are included.|r")
     panel.flowTop = 30
@@ -1509,27 +1498,30 @@ function BuildReport(panel)
     local box, shownKind, Rebuild
     local buttons, rows = {}, {}
 
-    local function Row(label, menu, control)
-        local row = {}
+    local function Row(label, options, current, choose, control)
+        local row = { title = label, current = current }
         row.label = details:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        row.control = control
-        if not control then
-            row.control = CreateFrame("DropdownButton", nil, details, "WowStyle1DropdownTemplate")
-            row.control:SetSize(COL_W - 104, 24)
-            row.control:SetupMenu(function(_, root) menu(root) end)
-        end
-        row.title = label
+        row.control = control or UI.Dropdown(details, options, COL_W - 104, 24, function(value)
+            choose(value)
+            Rebuild()
+        end)
+        if not control then row.control:SetPlaceholder("Pick one") end
         rows[#rows + 1] = row
         return row
     end
 
-    local function SpellRadio(root, text, s, chosen, choose)
+    local function SpellOption(s, text)
         local icon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(s.id)
-        local radio = root:CreateRadio(icon and string.format("|T%s:16|t %s", icon, text) or text, chosen, choose)
-        if radio.SetTooltip then radio:SetTooltip(function(tooltip) tooltip:SetSpellByID(s.id) end) end
+        return { text = icon and string.format("|T%s:16|t %s", icon, text) or text, value = s }
     end
 
-    local place = Row(function() return reportKind == "burst" and "Boss" or "Dungeon" end, function(root)
+    -- A list marks its picked entry by identity, so the entry that stands for the present pick carries the pick itself.
+    local function Same(a, b)
+        return a and a.id == b.id and a.mob == b.mob and a.diff == b.diff and a or b
+    end
+
+    local place = Row(function() return reportKind == "burst" and "Boss" or "Dungeon" end, function()
+        local out = {}
         if reportKind == "burst" then
             for _, d in ipairs(BURST_DIFFICULTIES) do
                 local bosses = {}
@@ -1537,38 +1529,37 @@ function BuildReport(panel)
                     local w = byDifficulty[d[1]]
                     if w then bosses[#bosses + 1] = { id = id, diff = d[1], name = w.name or tostring(id) } end
                 end
-                local sub = root:CreateButton(d[2])
+                if #bosses > 0 then out[#out + 1] = { text = d[2], header = true } end
                 for _, boss in ipairs(SortedBy(bosses, "name")) do
-                    sub:CreateRadio(boss.name,
-                        function() return pick.boss and pick.boss.id == boss.id and pick.boss.diff == boss.diff end,
-                        function() pick.boss = boss Rebuild() end)
+                    out[#out + 1] = { text = boss.name, value = Same(pick.boss, boss) }
                 end
             end
-            return
+            return out
         end
         local dungeons = {}
         for id, data in pairs(CastAheadData) do dungeons[#dungeons + 1] = { id = id, name = data.name or tostring(id) } end
-        for _, d in ipairs(SortedBy(dungeons, "name")) do
-            root:CreateRadio(d.name,
-                function() return (pick.dungeon or CastAheadWindow.Dungeon()) == d.id end,
-                function() pick.dungeon, pick.spell = d.id, nil Rebuild() end)
-        end
+        for _, d in ipairs(SortedBy(dungeons, "name")) do out[#out + 1] = { text = d.name, value = d.id } end
+        return out
+    end, function()
+        if reportKind == "burst" then return pick.boss end
+        return pick.dungeon or CastAheadWindow.Dungeon()
+    end, function(value)
+        if reportKind == "burst" then pick.boss = value else pick.dungeon, pick.spell = value, nil end
     end)
     place.kinds = { cast = true, save = true, burst = true, bug = true }
 
-    local spell = Row(function() return "Spell" end, function(root)
+    local spell = Row(function() return "Spell" end, function()
         local dungeon = pick.dungeon or CastAheadWindow.Dungeon()
-        local function Choose(s) return function() pick.spell = s Rebuild() end end
-        local function Chosen(s) return function() return pick.spell and pick.spell.id == s.id end end
+        local out = {}
         if reportKind == "save" then
             local hits = {}
             for _, r in ipairs(CastAheadSaves and CastAheadSaves.ViewRows(dungeon) or {}) do
                 hits[#hits + 1] = { id = r.id, name = r.name, mob = r.mob }
             end
             for _, s in ipairs(SortedBy(hits, "name")) do
-                SpellRadio(root, string.format("%s (%s)", s.name, s.mob or "?"), s, Chosen(s), Choose(s))
+                out[#out + 1] = SpellOption(Same(pick.spell, s), string.format("%s (%s)", s.name, s.mob or "?"))
             end
-            return
+            return out
         end
         local byMob, mobs = {}, {}
         for _, c in ipairs(CastAheadData[dungeon] or {}) do
@@ -1577,15 +1568,23 @@ function BuildReport(panel)
             byMob[mob][#byMob[mob] + 1] = { id = c.spell, name = c.name or tostring(c.spell), mob = mob }
         end
         for _, m in ipairs(SortedBy(mobs, "name")) do
-            local sub = root:CreateButton(m.name)
-            for _, s in ipairs(SortedBy(byMob[m.name], "name")) do SpellRadio(sub, s.name, s, Chosen(s), Choose(s)) end
+            out[#out + 1] = { text = m.name, header = true }
+            for _, s in ipairs(SortedBy(byMob[m.name], "name")) do
+                out[#out + 1] = SpellOption(Same(pick.spell, s), s.name)
+            end
         end
+        return out
+    end, function() return pick.spell end, function(value) pick.spell = value end)
+    spell.control:SetScript("OnEnter", function(self)
+        if not pick.spell then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetSpellByID(pick.spell.id)
+        GameTooltip:Show()
     end)
     spell.kinds = { cast = true, save = true }
 
-    local what = Row(function() return "Problem" end, function(root)
-        Radios(root, KindOf(reportKind).what or {}, "what", function() Rebuild() end)
-    end)
+    local what = Row(function() return "Problem" end, function() return Choices(KindOf(reportKind).what or {}) end,
+        function() return pick.what end, function(value) pick.what = value end)
     what.kinds = { cast = true, save = true, burst = true, bug = true }
 
     local stepper = CreateFrame("Frame", nil, details)
@@ -1616,15 +1615,14 @@ function BuildReport(panel)
     local plus = CastAheadWindow.Button(stepper, "+", 28)
     plus:SetPoint("LEFT", levelBox, "RIGHT", 4, 0)
     plus:SetScript("OnClick", function() SetLevel(pick.level and pick.level + 1 or LEVEL_DEFAULT) end)
-    local level = Row(function() return "Key level" end, nil, stepper)
+    local level = Row(function() return "Key level" end, nil, nil, nil, stepper)
     level.kinds = { cast = true, save = true }
     level.refresh = function()
         if not levelBox:HasFocus() then levelBox:SetText(pick.level and tostring(pick.level) or "") end
     end
 
-    local often = Row(function() return "How often" end, function(root)
-        Radios(root, REPORT_OFTEN, "often", function() Rebuild() end)
-    end)
+    local often = Row(function() return "How often" end, Choices(REPORT_OFTEN),
+        function() return pick.often end, function(value) pick.often = value end)
     often.kinds = { cast = true, save = true, burst = true, bug = true }
 
     local function Paint()
@@ -1646,8 +1644,7 @@ function BuildReport(panel)
                 row.label:SetText(row.title())
                 row.label:SetPoint("TOPLEFT", details, "TOPLEFT", 10, y - 6)
                 row.control:SetPoint("TOPLEFT", details, "TOPLEFT", 90, y)
-                if row.control.SetDefaultText then row.control:SetDefaultText("Pick one") end
-                if row.control.GenerateMenu then row.control:GenerateMenu() end
+                if row.current then row.control:Select(row.current()) end
                 if row.refresh then row.refresh() end
                 y = y - 30
             end
@@ -1675,9 +1672,9 @@ function BuildReport(panel)
     end
 
     local area = BuildGroup(panel, "Report text", 300, true)
-    local scroll = CreateFrame("ScrollFrame", nil, area, "UIPanelScrollFrameTemplate")
+    local scroll = UI.ScrollFrame(area)
     scroll:SetPoint("TOPLEFT", area, "TOPLEFT", 10, -26)
-    scroll:SetPoint("BOTTOMRIGHT", area, "BOTTOMRIGHT", -30, 74)
+    scroll:SetPoint("BOTTOMRIGHT", area, "BOTTOMRIGHT", -24, 74)
     box = CreateFrame("EditBox", nil, scroll)
     box:SetMultiLine(true)
     box:SetFontObject(ChatFontNormal)
@@ -1711,64 +1708,84 @@ function BuildReport(panel)
         area:ClearAllPoints()
         area:SetPoint("TOPLEFT", panel, "TOPLEFT", COL_X, -(y + COL_GAP))
         area:SetWidth(width)
-        box:SetWidth(width - 50)
+        box:SetWidth(width - 40)
         return area:GetHeight() + COL_GAP
     end
     table.insert(refreshers, Paint)
 end
 
-local SOUND_ROWS = { "KICK", "CC", "TANK", "AOE", "DODGE", "FRONTAL", "TARGET", "DISPEL",
-    "POISON", "CURSE", "MAGIC", "DISEASE", "BLEED", "SOOTHE", "PURGE", "SWITCH", "ADDS", "ALERT",
-    "DEFENSIVE", "SOON", "BURST" }
 local SOUND_ROW_H = 26
 
--- Default plus every sound LibSharedMedia knows. Shared with the casts
--- table, where each row offers the same list for its own spell.
--- Each entry carries a speaker on its right (Blizzard's own pattern, see
--- CooldownViewerUtil.AddSoundAlertRadio), so a sound can be heard before it
--- is picked. `advice` is what Default stands for here.
-function CastAheadOptions.SoundMenu(root, read, write, advice)
+-- The choices for one call: `first` ("" as value) when given, Off, then every sound LibSharedMedia knows.
+function CastAheadOptions.SoundOptions(first)
     local lsm = LibStub and LibStub("LibSharedMedia-3.0", true)
-    if root.SetScrollMode then root:SetScrollMode(20 * 20) end
-    local function Speaker(radio, name)
-        if not (MenuTemplates and MenuTemplates.AttachUtilityButton) then return end
-        radio:AddInitializer(function(button)
-            local play = MenuTemplates.AttachUtilityButton(button)
-            play.Texture:Hide()
-            play:SetNormalAtlas("chatframe-button-icon-speaker-on")
-            play:SetHighlightAtlas("chatframe-button-icon-speaker-on")
-            MenuTemplates.SetUtilityButtonAnchor(play, MenuVariants.GearButtonAnchor, button, 0, 0)
-            MenuTemplates.SetUtilityButtonClickHandler(play, function()
-                if CastAheadCore and CastAheadCore.PreviewMedia then CastAheadCore.PreviewMedia(name, advice) end
-            end)
-            if button.Layout then button:Layout() end
-        end)
+    local out = {}
+    if first then out[1] = { text = first, value = "" } end
+    out[#out + 1] = { text = "Off", value = CastAheadConfig.SOUND_OFF }
+    for _, name in ipairs(lsm and lsm:List("sound") or {}) do
+        if name ~= CastAheadConfig.SOUND_OFF then out[#out + 1] = { text = name, value = name } end
     end
-    Speaker(root:CreateRadio("Voice", function() return read() == nil end, function() write(nil) end), nil)
-    if lsm then
-        for _, name in ipairs(lsm:List("sound")) do
-            Speaker(root:CreateRadio(name, function() return read() == name end, function() write(name) end), name)
-        end
-    end
+    return out
+end
+
+local MISSING = { voice = "plays Voice", speech = "plays Game speech", beep = "plays a beep" }
+
+-- What the list of a picked sound reads; a sound whose addon is gone says what is heard instead.
+function CastAheadOptions.SoundLabel(name)
+    local kind = CastAheadConfig.SoundFor(name)
+    if kind == "off" then return "Off" end
+    if kind == "sound" then return name end
+    return "Missing, " .. (CastAheadConfig.Enabled("sound") and MISSING[kind] or "Sound is off") .. ": " .. name
 end
 
 function BuildSounds(panel)
-    local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    hint:SetPoint("TOPLEFT", panel, "TOPLEFT", 4, -4)
-    hint:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -4, -4)
-    hint:SetJustifyH("LEFT")
-    hint:SetJustifyV("TOP")
-    hint:SetWordWrap(true)
-    hint:SetText("|cffaaaaaaVoice = the spoken call (a stock beep when it cannot speak). A sound plays instead of the voice.|r")
+    local function Tip(control, title, text)
+        control:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(title, 1, 1, 1)
+            GameTooltip:AddLine(text, nil, nil, nil, true)
+            GameTooltip:Show()
+        end)
+        control:SetScript("OnLeave", GameTooltip_Hide)
+    end
+    local function Label(parent, text)
+        local label = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        label:SetJustifyH("LEFT")
+        label:SetText(text)
+        return label
+    end
+    local function Grey(parent, text, inset)
+        local note = Label(parent, text)
+        note:SetTextColor(unpack(T.muted))
+        note:SetWordWrap(true)
+        Column(panel, function(w) note:SetWidth(w - inset) end)
+        return note
+    end
+    local function Changed()
+        RedrawAndSaves()
+        Refresh()
+        panel:Relayout()
+    end
 
-    -- Off by default: the shipped clips speak unless this is on. Gated on the
-    -- game's own Combat Audio Alerts setting, which it cannot work without.
-    local tts = UI.Checkbox(panel)
-    tts:SetPoint("TOPLEFT", hint, "BOTTOMLEFT", -4, -4)
-    tts.text = tts:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    tts.text:SetPoint("LEFT", tts, "RIGHT", 2, 0)
-    local openGame = CastAheadWindow.Button(panel, "Open game options", 130)
-    openGame:SetPoint("LEFT", tts.text, "RIGHT", 10, 0)
+    local all = BuildGroup(panel, "All calls", 150)
+    local play = UI.Dropdown(all, PLAY_MODES, 140, 22, function(mode)
+        CastAheadConfig.SetEnabled("voice", mode ~= "beep")
+        if mode ~= "beep" then CastAheadConfig.Set("voiceTTS", mode == "speech" or nil) end
+        Changed()
+    end)
+    play:SetPoint("TOPLEFT", all, "TOPLEFT", 110, -28)
+    Label(all, "Play"):SetPoint("LEFT", play, "LEFT", -100, 0)
+    Tip(play, "Play", "Voice: the addon's recorded calls. Game speech: the game's own combat voice. Beep: a short game sound for each kind of call.")
+    local test = CastAheadWindow.Button(all, "Test", 50)
+    test:SetPoint("LEFT", play, "RIGHT", 8, 0)
+    test:SetScript("OnClick", function() CastAheadCore.PreviewMedia(nil, CastAheadMatch.ADVICE.KICK) end)
+
+    -- The game speaks only while its own Combat Audio Alerts are on.
+    local speechOff = Grey(all, "Combat Audio Alerts are off in the game's Accessibility options. The recorded voice plays instead.", 120)
+    speechOff:SetPoint("TOPLEFT", play, "BOTTOMLEFT", 0, -4)
+    speechOff:SetTextColor(1, 0.38, 0.38)
+    local openGame = CastAheadWindow.Button(all, "Open game options", 130)
+    openGame:SetPoint("TOPLEFT", speechOff, "BOTTOMLEFT", 0, -4)
     openGame:SetScript("OnClick", function()
         if not (Settings and Settings.OpenToCategory) then return end
         local id
@@ -1777,122 +1794,132 @@ function BuildSounds(panel)
         end
         Settings.OpenToCategory(id, CAA_ENABLE_COMBAT_AUDIO_ALERTS)
     end)
-    local ttsLine = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    ttsLine:SetTextColor(unpack(T.muted))
-    ttsLine:SetJustifyH("LEFT")
-    ttsLine:SetWordWrap(true)
-    ttsLine:SetPoint("TOPLEFT", tts, "BOTTOMLEFT", 4, -2)
-    ttsLine:SetPoint("RIGHT", panel, "RIGHT", -4, 0)
-    ttsLine:SetText("Uses the game's speech instead of the recorded voice.")
-    local function PaintTTS()
-        local api = C_CombatAudioAlert
-        local gameOn = api and api.IsEnabled and api.IsEnabled()
-        tts:SetEnabled(gameOn and true or false)
-        tts.text:SetText(gameOn and "Game TTS voice"
-            or "Game TTS voice |cffff6060(Combat Audio Alerts are off in the game's Accessibility options)|r")
-        openGame:SetShown(not gameOn)
-    end
-    tts:RegisterEvent("CVAR_UPDATE")
-    tts:SetScript("OnEvent", PaintTTS)
-    tts:SetChecked(CastAheadDB and CastAheadDB.voiceTTS == true)
-    PaintTTS()
-    tts:SetScript("OnClick", function(self)
+
+    local channel = UI.Dropdown(all, Choices(CastAheadConfig.CHANNELS), 140, 22, function(name)
+        CastAheadConfig.Set("soundChannel", name ~= CastAheadConfig.CHANNEL_DEFAULT and name or nil)
+        SaveRefresh()
+    end)
+    Label(all, "Volume follows"):SetPoint("LEFT", channel, "LEFT", -100, 0)
+    Tip(channel, "Volume follows", "Which of the game's volume sliders (Options > Sound) controls the calls. Master follows the master volume only. Pick Dialog to set the calls apart and turn the game's effects down without losing them.")
+    local note = Grey(all, "Debuffs on you and some burst calls use the recorded voice. With Beep they are silent.", 20)
+
+    local own = BuildGroup(panel, "Different for these calls", 100)
+    local rows, adding = {}, nil
+    local offNote = Grey(own, "Off also silences debuffs on you and some burst calls. They have no icon.", 20)
+    local rest = Grey(own, "", 20)
+    local function Pick(key, name)
         CastAheadDB = CastAheadDB or {}
-        CastAheadDB.voiceTTS = self:GetChecked() and true or nil
-    end)
-    tts:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText("Game TTS voice", 1, 1, 1)
-        GameTooltip:AddLine("Use the game's built-in combat text-to-speech instead of the addon's recorded clips. Needs Combat Audio Alerts enabled in the game's Accessibility options; when it cannot speak, the clips play instead.", nil, nil, nil, true)
-        GameTooltip:Show()
-    end)
-    tts:SetScript("OnLeave", GameTooltip_Hide)
-    table.insert(refreshers, function()
-        tts:SetChecked(CastAheadDB and CastAheadDB.voiceTTS == true)
-        PaintTTS()
-    end)
-
-    local channelLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    channelLabel:SetPoint("TOPLEFT", ttsLine, "BOTTOMLEFT", 0, -12)
-    channelLabel:SetText("Sound channel")
-    local channel = CreateFrame("DropdownButton", nil, panel, "WowStyle1DropdownTemplate")
-    channel:SetSize(140, 22)
-    channel:SetPoint("TOPLEFT", ttsLine, "BOTTOMLEFT", 96, -6)
-    channel:SetupMenu(function(_, root)
-        for _, name in ipairs(CastAheadConfig.CHANNELS) do
-            root:CreateRadio(name,
-                function() return CastAheadConfig.SoundChannel() == name end,
-                function()
-                    CastAheadConfig.Set("soundChannel", name ~= CastAheadConfig.CHANNEL_DEFAULT and name or nil)
-                    SaveRefresh()
-                end)
-        end
-    end)
-    table.insert(refreshers, function() channel:GenerateMenu() end)
-    local channelLine = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    channelLine:SetPoint("LEFT", channel, "RIGHT", 12, 0)
-    channelLine:SetTextColor(unpack(T.muted))
-    channelLine:SetText("Which game volume slider controls the calls.")
-    channel:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText("Sound channel", 1, 1, 1)
-        GameTooltip:AddLine("Which of the game's volume sliders (Options > Sound) controls the calls. Master follows the master volume only; pick Dialog to set the calls apart and turn the game's effects down without losing them.", nil, nil, nil, true)
-        GameTooltip:Show()
-    end)
-    channel:SetScript("OnLeave", GameTooltip_Hide)
-
-    local body = CreateFrame("Frame", nil, panel)
-    body:SetPoint("TOPLEFT", channel, "BOTTOMLEFT", -100, -10)
-    body:SetSize(400, #SOUND_ROWS * SOUND_ROW_H)
-    panel.flowTop = function()
-        return 4 + hint:GetStringHeight() + 4 + tts:GetHeight() + 2 + ttsLine:GetStringHeight() + 6
-            + channel:GetHeight() + 10
-            + #SOUND_ROWS * SOUND_ROW_H
+        CastAheadDB.sounds = CastAheadDB.sounds or {}
+        CastAheadDB.sounds[key] = name
+        if adding == key then adding = nil end
+        Changed()
     end
-
-    for i, key in ipairs(SOUND_ROWS) do
+    local function Row(i)
+        if rows[i] then return rows[i] end
+        local row = CreateFrame("Frame", nil, own)
+        row:SetHeight(SOUND_ROW_H)
+        row:SetPoint("TOPLEFT", own, "TOPLEFT", 10, -28 - (i - 1) * SOUND_ROW_H)
+        row:SetPoint("RIGHT", own, "RIGHT", -10, 0)
+        row.label = Label(row, "")
+        row.label:SetPoint("LEFT", row, "LEFT", 0, 0)
+        row.label:SetWidth(96)
+        row.label:SetWordWrap(false)
+        row.sound = UI.Dropdown(row, function() return CastAheadOptions.SoundOptions() end, 240, 22, function(name) Pick(row.key, name) end)
+        row.sound:SetPoint("LEFT", row, "LEFT", 100, 0)
+        Column(panel, function(w) row.sound:SetWidth(math.max(math.min(w - 204, 260), 140)) end)
+        row.sound:SetPlaceholder("Pick a sound")
+        row.sound.onPreview = function(name) CastAheadCore.PreviewMedia(name, CastAheadMatch.ADVICE[row.key]) end
+        row.test = CastAheadWindow.Button(row, "Test", 50)
+        row.test:SetPoint("LEFT", row.sound, "RIGHT", 6, 0)
+        row.test:SetScript("OnClick", function() CastAheadCore.PreviewAdvice(CastAheadMatch.ADVICE[row.key]) end)
+        row.remove = CastAheadWindow.Button(row, "X", 22)
+        row.remove:SetPoint("LEFT", row.test, "RIGHT", 6, 0)
+        row.remove:SetScript("OnClick", function() Pick(row.key, nil) end)
+        Tip(row.remove, "Remove", "This call plays like all the others again.")
+        rows[i] = row
+        return row
+    end
+    local function CallName(key)
         local advice = CastAheadMatch.ADVICE[key]
-        local y = -(i - 1) * SOUND_ROW_H
-        local label = body:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        label:SetPoint("TOPLEFT", body, "TOPLEFT", 0, y - 6)
-        label:SetWidth(90)
-        label:SetJustifyH("LEFT")
-        label:SetText(string.format("|cff%02x%02x%02x%s|r",
-            advice.r * 255, advice.g * 255, advice.b * 255, advice.label))
-
-        local dropdown = CreateFrame("DropdownButton", nil, body, "WowStyle1DropdownTemplate")
-        dropdown:SetSize(240, 22)
-        dropdown:SetPoint("TOPLEFT", body, "TOPLEFT", 96, y)
-        dropdown:SetupMenu(function(_, root)
-            CastAheadOptions.SoundMenu(root,
-                function() return CastAheadDB and CastAheadDB.sounds and CastAheadDB.sounds[key] end,
-                function(name)
-                    CastAheadDB = CastAheadDB or {}
-                    CastAheadDB.sounds = CastAheadDB.sounds or {}
-                    CastAheadDB.sounds[key] = name
-                    SaveRefresh()
-                end, advice)
-        end)
-
-        local hear = CreateFrame("Button", nil, body)
-        hear:SetSize(18, 18)
-        hear:SetPoint("LEFT", dropdown, "RIGHT", 8, 0)
-        hear:SetNormalAtlas("chatframe-button-icon-speaker-on")
-        hear:SetHighlightAtlas("chatframe-button-icon-speaker-on")
-        hear:SetScript("OnClick", function()
-            if CastAheadCore and CastAheadCore.PreviewSound then CastAheadCore.PreviewSound(advice) end
-        end)
+        return string.format("|cff%02x%02x%02x%s|r", advice.r * 255, advice.g * 255, advice.b * 255, advice.label)
     end
+    local add = UI.Dropdown(own, function()
+        local out = {}
+        for _, key in ipairs(SOUND_ROWS) do
+            if not SoundPick(key) and key ~= adding then out[#out + 1] = { text = CallName(key), value = key } end
+        end
+        return out
+    end, 160, 22, function(key)
+        adding = key
+        Refresh()
+        panel:Relayout()
+        return false
+    end)
+    add:SetPlaceholder("Add a call")
+    panel:HookScript("OnHide", function() adding = nil end)
+
+    table.insert(refreshers, function()
+        local mode = CastAheadConfig.PlayMode()
+        play:Select(mode)
+        channel:Select(CastAheadConfig.SoundChannel())
+        local api = C_CombatAudioAlert
+        local mute = mode == "speech" and not (api and api.IsEnabled and api.IsEnabled())
+        speechOff:SetShown(mute)
+        openGame:SetShown(mute)
+        local y = 28 + 22 + 8
+        if mute then y = y + speechOff:GetStringHeight() + 4 + 20 + 8 end
+        channel:SetPoint("TOPLEFT", all, "TOPLEFT", 110, -y)
+        note:SetPoint("TOPLEFT", all, "TOPLEFT", 10, -(y + 22 + 8))
+        all:SetHeight(y + 22 + 8 + note:GetStringHeight() + 10)
+
+        local n, off = 0, false
+        for _, key in ipairs(SOUND_ROWS) do
+            local name = SoundPick(key)
+            if name or key == adding then
+                n = n + 1
+                local row = Row(n)
+                row.key = key
+                row.label:SetText(CallName(key))
+                row.sound:Select(name, name and CastAheadOptions.SoundLabel(name) or nil)
+                local audible = name ~= nil and name ~= CastAheadConfig.SOUND_OFF
+                row.test:SetEnabled(audible)
+                row.test:SetAlpha(audible and 1 or OFF_ALPHA)
+                row:Show()
+                off = off or name == CastAheadConfig.SOUND_OFF
+            end
+        end
+        for i = n + 1, #rows do rows[i]:Hide() end
+        local at = 28 + n * SOUND_ROW_H + (n > 0 and 4 or 0)
+        offNote:SetShown(off)
+        offNote:SetPoint("TOPLEFT", own, "TOPLEFT", 10, -at)
+        if off then at = at + offNote:GetStringHeight() + 6 end
+        local left = #SOUND_ROWS - n
+        rest:SetText(n == 0 and string.format("None. All %d calls play: %s.", left, PLAY_NAMES[mode])
+            or left == 0 and "Every call has its own sound."
+            or string.format("The other %d play: %s.", left, PLAY_NAMES[mode]))
+        rest:SetPoint("TOPLEFT", own, "TOPLEFT", 10, -at)
+        at = at + rest:GetStringHeight() + 8
+        add:SetPoint("TOPLEFT", own, "TOPLEFT", 10, -at)
+        add:SetEnabled(left > 0)
+        own:SetHeight(at + 22 + 10)
+    end)
+    panel:RegisterEvent("CVAR_UPDATE")
+    panel:SetScript("OnEvent", function()
+        if not panel:IsVisible() then return end
+        Refresh()
+        panel:Relayout()
+    end)
 end
 
-BUILDERS = { General = BuildGeneral, Sounds = BuildSounds, Features = BuildFeatures, Development = BuildDevelopment,
-             Report = BuildReport }
+BUILDERS = { General = BuildGeneral, Sounds = BuildSounds, Defensives = BuildDefensives, RaidFeatures = BuildRaidFeatures,
+             Development = BuildDevelopment, Report = BuildReport }
 local MENU_GROUPS = { Report = "Feedback" }
+local MENU_LABELS = { RaidFeatures = "Raid" }
 
 for _, name in ipairs(CastAheadOptions.TABS) do
     local host
     CastAheadWindow.Register(name, MENU_GROUPS[name] or "Settings",
         function(h) host = h end,
         function() CastAheadOptions.ShowPanel(host, name) end,
-        nil, nil)
+        nil, nil, MENU_LABELS[name])
 end

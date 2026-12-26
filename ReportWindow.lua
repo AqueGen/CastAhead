@@ -163,6 +163,7 @@ function W.Refresh()
     Paint()
 end
 
+local Fill
 local function BuildWindow()
     window = CreateFrame("Frame", "CastAheadReportWindow", UIParent, "BasicFrameTemplateWithInset")
     window:Hide()
@@ -181,12 +182,14 @@ local function BuildWindow()
     local hint = window:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hint:SetPoint("TOPLEFT", 12, -30)
     hint:SetText("Ctrl+C, then paste into an issue at github.com/AqueGen/CastAhead or a CurseForge comment.")
-    window.keys = CreateFrame("DropdownButton", nil, window, "WowStyle1DropdownTemplate")
-    window.keys:SetSize(300, 22)
+    window.keys = CastAheadWindow.UI.Dropdown(window, {}, 300, 22, function(i)
+        keyIndex = i
+        Fill()
+    end)
     window.keys:SetPoint("TOPLEFT", 12, -48)
-    local scroll = CreateFrame("ScrollFrame", nil, window, "UIPanelScrollFrameTemplate")
+    local scroll = CastAheadWindow.UI.ScrollFrame(window)
     scroll:SetPoint("TOPLEFT", 12, -80)
-    scroll:SetPoint("BOTTOMRIGHT", -30, 12)
+    scroll:SetPoint("BOTTOMRIGHT", -24, 12)
     window.box = CreateFrame("EditBox", nil, scroll)
     window.box:SetMultiLine(true)
     window.box:SetFontObject(ChatFontNormal)
@@ -197,16 +200,17 @@ local function BuildWindow()
     table.insert(UISpecialFrames, "CastAheadReportWindow")
 end
 
-local function Fill()
+function Fill()
     local keys = CastAheadRecorder.Keys()
     if not keyIndex or not keys[keyIndex] then keyIndex = #keys end
-    window.keys:SetupMenu(function(_, root)
-        for i = #keys, 1, -1 do
-            local k = keys[i]
-            root:CreateRadio(string.format("%s +%s, %d marks", k.name or "?", k.level or 0, k.marks or 0),
-                function() return keyIndex == i end, function() keyIndex = i Fill() end)
-        end
-    end)
+    local options = {}
+    for i = #keys, 1, -1 do
+        local k = keys[i]
+        options[#options + 1] = { text = string.format("%s +%s, %d marks", k.name or "?", k.level or 0, k.marks or 0), value = i }
+    end
+    window.keys:SetPlaceholder("No keys recorded")
+    window.keys:SetOptions(options)
+    window.keys:Select(keyIndex)
     local key = keys[keyIndex]
     window.box:SetText(key and CastAheadRecorder.Export(key)
         or "Nothing recorded yet. Turn on Development mode and the key journal, then mark wrong calls in a key.")
