@@ -11,7 +11,7 @@ Colors, borders, buttons, lists, sliders and scroll bars come from the LibVelvet
 - 1200x640 by default, 580x420 at the smallest. Every page must work at both: text wraps, tables scroll sideways, a picture box leaves when there is no room for it.
 - The menu on the left has four groups: Settings, Dungeon, Raid (only while raid is on), Feedback. One page answers one question. Two pages that show the same rows become one.
 - The place is picked once, on top, and holds for all pages of its group.
-- The footer says whose list is shown. The only primary button is "Test drive all".
+- "Made in Ukraine" stands in the bottom left corner, under the menu. The footer text beside it says whose list is shown. The only primary button is "Test drive all".
 - Page names in saved settings live on in `MOVED` when a page is renamed or merged.
 
 ## Settings pages

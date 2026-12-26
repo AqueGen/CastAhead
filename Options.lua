@@ -1735,6 +1735,13 @@ function BuildSounds(panel)
         label:SetText(text)
         return label
     end
+    local function Grey(parent, text, inset)
+        local note = Label(parent, text)
+        note:SetTextColor(unpack(T.muted))
+        note:SetWordWrap(true)
+        Column(panel, function(w) note:SetWidth(w - inset) end)
+        return note
+    end
     local function Changed()
         RedrawAndSaves()
         Refresh()
@@ -1755,7 +1762,8 @@ function BuildSounds(panel)
     test:SetScript("OnClick", function() CastAheadCore.PreviewMedia(nil, CastAheadMatch.ADVICE.KICK) end)
 
     -- The game speaks only while its own Combat Audio Alerts are on.
-    local speechOff = Note(panel, play, "Combat Audio Alerts are off in the game's Accessibility options. The recorded voice plays instead.")
+    local speechOff = Grey(all, "Combat Audio Alerts are off in the game's Accessibility options. The recorded voice plays instead.", 120)
+    speechOff:SetPoint("TOPLEFT", play, "BOTTOMLEFT", 0, -4)
     speechOff:SetTextColor(1, 0.38, 0.38)
     local openGame = CastAheadWindow.Button(all, "Open game options", 130)
     openGame:SetPoint("TOPLEFT", speechOff, "BOTTOMLEFT", 0, -4)
@@ -1774,18 +1782,13 @@ function BuildSounds(panel)
     end)
     Label(all, "Volume follows"):SetPoint("LEFT", channel, "LEFT", -100, 0)
     Tip(channel, "Volume follows", "Which of the game's volume sliders (Options > Sound) controls the calls. Master follows the master volume only. Pick Dialog to set the calls apart and turn the game's effects down without losing them.")
-    local note = Note(panel, channel, "Debuffs on you and some burst calls use the recorded voice. With Beep they are silent. "
-        .. "A burst call you turn back on starts with the next boss fight.")
-    note:ClearAllPoints()
-    Column(panel, function(w)
-        speechOff:SetWidth(w - 120)
-        note:SetWidth(w - 20)
-    end)
+    local note = Grey(all, "Debuffs on you and some burst calls use the recorded voice. With Beep they are silent. "
+        .. "A burst call you turn back on starts with the next boss fight.", 20)
 
     local own = BuildGroup(panel, "Different for these calls", 100)
     local rows, adding = {}, nil
-    local offNote = Note(panel, own, "Off also silences debuffs on you and some burst calls. They have no icon.")
-    local rest = Note(panel, own, "")
+    local offNote = Grey(own, "Off also silences debuffs on you and some burst calls. They have no icon.", 20)
+    local rest = Grey(own, "", 20)
     local function Pick(key, name)
         CastAheadDB = CastAheadDB or {}
         CastAheadDB.sounds = CastAheadDB.sounds or {}
@@ -1860,7 +1863,9 @@ function BuildSounds(panel)
                 row.key = key
                 row.label:SetText(CallName(key))
                 row.sound:Select(name, name and CastAheadOptions.SoundLabel(name) or nil)
-                row.test:SetEnabled(name ~= nil and name ~= CastAheadConfig.SOUND_OFF)
+                local audible = name ~= nil and name ~= CastAheadConfig.SOUND_OFF
+                row.test:SetEnabled(audible)
+                row.test:SetAlpha(audible and 1 or OFF_ALPHA)
                 row:Show()
                 off = off or name == CastAheadConfig.SOUND_OFF
             end
