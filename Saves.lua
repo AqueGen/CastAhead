@@ -431,7 +431,7 @@ local function Upper(text) return text:sub(1, 1):upper() .. text:sub(2) end
 local function HitNote(r)
     local notes = {}
     local t = r.trigger
-    if not (t.cast or t.bar or t.debuff) then notes[#notes + 1] = "Not heard: no call" end
+    if not (t.cast or t.bar or t.debuff) then notes[#notes + 1] = "No call: CastAhead has no way to notice this hit" end
     local wins = r.wins and M.ADVICE[r.wins]
     if wins then notes[#notes + 1] = Upper(wins.say) .. " comes first" end
     local window = WindowText(r):gsub("^%p?%s*", "")
@@ -463,7 +463,7 @@ local function BossBlock(items, name, defensive, burst, off, empty)
     for _, item in ipairs(defensive) do items[#items + 1] = item end
     if burst then
         items[#items + 1] = { kind = "burst", text = "Burst" }
-        for _, line in ipairs(burst) do items[#items + 1] = { kind = "text", text = line } end
+        for _, line in ipairs(burst) do items[#items + 1] = { kind = "text", text = (line:gsub("^%s+", "")) } end
     end
 end
 
@@ -492,7 +492,7 @@ function S.Guide(instanceID)
     local items, empty = {}, S.ViewRole() and NOTHING or NO_ROLE
     for _, name in ipairs(order) do BossBlock(items, name, groups[name], bursts[name], off, empty) end
     if #trash > 0 then
-        items[#items + 1] = { kind = "head", text = "Trash", off = off }
+        items[#items + 1] = { kind = "head", text = "Trash" }
         for _, item in ipairs(trash) do items[#items + 1] = item end
     end
     if #items == 0 then items[1] = { kind = "text", text = empty, off = off } end
@@ -534,7 +534,7 @@ local function RaidHits(entries, difficultyID, role, off)
             local skip = entry.skip and entry.skip[difficultyID]
             local e = skip and skip[role == "TANK" and "tank" or "other"]
             if e and SKIP[e.reason] then
-                skips[#skips + 1] = { kind = "skip", id = id, name = name, text = "no call - " .. SKIP[e.reason](e), off = off }
+                skips[#skips + 1] = { kind = "skip", id = id, name = name, text = "No call - " .. SKIP[e.reason](e), off = off }
             end
         end
     end

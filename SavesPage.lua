@@ -2,12 +2,19 @@
 local GAP, PAD, HEADER_HEIGHT, TEXT_H = 8, 5, 18, 14
 local MAX_SAVE_ICONS, ICON, SAY_W = 5, 18, 76
 local PRESS_W, HEALTH_W = SAY_W + MAX_SAVE_ICONS * (ICON + 2), 78
-local HIT_MIN, HIT_MAX, WHEN_MIN = 160, 280, 140
+local HIT_MIN, HIT_MAX, WHEN_MIN, INDENT = 160, 280, 140, 15
 local MIN_WIDTH = HIT_MIN + PRESS_W + WHEN_MIN + HEALTH_W + 3 * GAP
+local MIN_STACKED = 140 + PRESS_W + HEALTH_W + 2 * GAP
 local MUTED = "|cffaaaaaa"
 local ROLE_NAMES = { DAMAGER = "Damage", HEALER = "Healer", TANK = "Tank" }
 
+-- Under MIN_WIDTH there is no When column: the time goes on a line of its own under the hit.
 local function Columns(width)
+    if width < MIN_WIDTH then
+        local health = width - HEALTH_W
+        local press = health - GAP - PRESS_W
+        return { hit = { 0, press - GAP }, press = { press, PRESS_W }, health = { health, HEALTH_W } }
+    end
     local hit = math.max(HIT_MIN, math.min(HIT_MAX, math.floor(width * 0.3)))
     local press = hit + GAP
     local when = press + PRESS_W + GAP
@@ -52,7 +59,6 @@ end
 local function CreateRow(parent)
     local row = CreateFrame("Button", nil, parent)
     row.name, row.say, row.when, row.health = Text(row), Text(row), Text(row), Text(row)
-    row.name:SetWordWrap(false)
     row.health:SetJustifyH("RIGHT")
     row.head, row.note = Text(row, "GameFontNormal"), Text(row)
     row.note:SetTextColor(unpack(CastAheadWindow.THEME.muted))
@@ -108,9 +114,18 @@ local function PaintRow(row, item, width, columns)
     row.rule:SetShown(hit)
     row:SetAlpha(item.off and 0.45 or 1)
     local tall = TEXT_H
+    row.name:SetWordWrap(columns.when == nil)
     tall = math.max(tall, Place(row, row.name, name, 0, PAD, hit and columns.hit[2] or width))
     tall = math.max(tall, Place(row, row.say, hit and say or nil, columns.press[1], PAD, #buttons == 0 and PRESS_W or SAY_W))
-    tall = math.max(tall, Place(row, row.when, hit and (item.when or "-") or nil, columns.when[1], PAD, columns.when[2]))
+    if columns.when then
+        tall = math.max(tall, Place(row, row.when, hit and (item.when or "-") or nil, columns.when[1], PAD, columns.when[2]))
+    end
+    local bottom = PAD + tall
+    local function Under(fs, text)
+        local height = Place(row, fs, text, INDENT, bottom + 2, width - INDENT)
+        if height > 0 then bottom = bottom + 2 + height end
+    end
+    if not columns.when then Under(row.when, hit and item.when and item.when:sub(1, 1):upper() .. item.when:sub(2) or nil) end
     Place(row, row.health, hit and (item.ep and item.ep .. "%" or "-") or nil, columns.health[1], PAD, columns.health[2])
     local title = head and item.text or item.kind == "burst" and "|cff8fb8ff" .. item.text .. "|r" or nil
     Place(row, row.head, title, 0, head and 12 or PAD, width)
@@ -118,9 +133,9 @@ local function PaintRow(row, item, width, columns)
         row.note:Hide()
         return head and 32 or 22
     end
-    if not hit and item.kind ~= "skip" then return Place(row, row.note, item.text, 10, 2, width - 10) + 4 end
-    local note = Place(row, row.note, hit and item.note or item.kind == "skip" and item.text or nil, 21, PAD + tall + 2, width - 21)
-    return PAD + tall + (note > 0 and note + 2 or 0) + PAD
+    if not hit and item.kind ~= "skip" then return Place(row, row.note, item.text, INDENT, 2, width - INDENT) + 4 end
+    Under(row.note, hit and item.note or item.kind == "skip" and item.text or nil)
+    return bottom + PAD
 end
 
 local RESTART = "Restart the game to finish the CastAhead update - defensive calls are off until then."
@@ -142,7 +157,7 @@ local function Banner(host, key, offText, onText)
     banner.status = banner:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     banner.status:SetPoint("TOPLEFT", banner, "TOPLEFT", 10, -8)
     banner.hint = banner:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    banner.hint:SetPoint("TOPRIGHT", banner, "TOPRIGHT", -10, -10)
+    banner.hint:SetPoint("LEFT", banner.status, "RIGHT", 12, 0)
     banner.hint:SetTextColor(unpack(T.muted))
     banner.hint:SetText("The list below shows what you would get.")
     local changed = key == "raidSaves" and CastAheadOptions.RaidSavesChanged or CastAheadOptions.SavesSwitchChanged
@@ -159,7 +174,7 @@ local function Banner(host, key, offText, onText)
         banner.status:SetText(callsOn and onText or offText)
         banner.hint:SetShown(not callsOn)
         turnOn:SetShown(not callsOn)
-        return wasOff and BANNER_H or 0
+        return wasOff and BANNER_H + GAP or 0
     end
     function banner.Reset() wasOff = false end
     return banner
@@ -178,7 +193,7 @@ local function GuidePage(itemsFor, callsOn, key, offText, health, notes)
             return
         end
         local y = top + banner.Paint(callsOn())
-        local width = math.max(MIN_WIDTH, (host:GetWidth() or 0) - 4)
+        local width = math.max(MIN_STACKED, (host:GetWidth() or 0) - 4)
         local columns = Columns(width)
         local shown, skips, hits = {}, 0, 0
         for _, item in ipairs(itemsFor()) do
@@ -197,9 +212,13 @@ local function GuidePage(itemsFor, callsOn, key, offText, health, notes)
         side:SetPoint("TOPRIGHT", host, "TOPRIGHT", 0, -y)
         tbl:SetWidth(width)
         for name, label in pairs(header) do
-            label:ClearAllPoints()
-            label:SetPoint("TOPLEFT", tbl, "TOPLEFT", columns[name][1], 0)
-            label:SetWidth(columns[name][2])
+            local column = columns[name]
+            label:SetShown(column ~= nil)
+            if column then
+                label:ClearAllPoints()
+                label:SetPoint("TOPLEFT", tbl, "TOPLEFT", column[1], 0)
+                label:SetWidth(column[2])
+            end
         end
         local tall = HEADER_HEIGHT + 2
         for i = 1, math.max(#shown, #rows) do

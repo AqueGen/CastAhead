@@ -640,6 +640,8 @@ function BuildGeneral(panel)
     local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     CastAheadWindow.Pin(panel, hint, "LEFT", setup, "RIGHT", 12, 0)
     hint:SetTextColor(0.67, 0.67, 0.67)
+    hint:SetJustifyH("LEFT")
+    Column(panel, function(w) hint:SetWidth(w - 172) end)
     hint:SetText("Best done near training dummies, so the icons show on real nameplates.")
     local function PaintSetup(_, event)
         local fighting = event == "PLAYER_REGEN_DISABLED" or (event ~= "PLAYER_REGEN_ENABLED" and InCombatLockdown())
@@ -796,13 +798,13 @@ function BuildGeneral(panel)
     local audio = BuildGroup(panel, "Sound", 98)
     local sound = BuildSwitch(panel, "sound", { "TOPLEFT", audio, "TOPLEFT", 10, -26 }, RedrawAndSaves)
     local soundNote = Note(panel, sound, "Plays the call sound. Off silences the addon.")
-    local soundPlay = CastAheadWindow.Button(panel, "Play", 60)
-    soundPlay:SetPoint("TOPRIGHT", audio, "TOPRIGHT", -10, -26)
-    soundPlay:SetScript("OnClick", function() CastAheadCore.PreviewAdvice(CastAheadMatch.ADVICE.KICK) end)
+    local soundTest = CastAheadWindow.Button(panel, "Test", 60)
+    soundTest:SetPoint("TOPRIGHT", audio, "TOPRIGHT", -10, -26)
+    soundTest:SetScript("OnClick", function() CastAheadCore.PreviewAdvice(CastAheadMatch.ADVICE.KICK) end)
     local rule = Note(panel, soundNote, "")
     rule:SetPoint("TOPLEFT", soundNote, "BOTTOMLEFT", 0, -10)
-    Column(panel, function(w) rule:SetWidth(w - 90) end)
-    local openSounds = CastAheadWindow.Button(panel, "Open", 60)
+    Column(panel, function(w) rule:SetWidth(w - 140) end)
+    local openSounds = CastAheadWindow.Button(panel, "Open Sounds", 110)
     openSounds:SetPoint("RIGHT", audio, "RIGHT", -10, 0)
     openSounds:SetPoint("TOP", rule, "TOP", 0, 4)
     openSounds:SetScript("OnClick", function() CastAheadUI.ShowTab("Sounds") end)
@@ -881,15 +883,15 @@ function BuildGeneral(panel)
 
     local features = BuildGroup(panel, "Features", 78)
     for i, row in ipairs({
-        { page = "Defensives", read = function() return "Defensive calls: " .. (CastAheadConfig.DungeonSaves() and "On" or "Off") end },
-        { page = "RaidFeatures", read = function()
+        { page = "Defensives", open = "Open Defensives", read = function() return "Defensive calls: " .. (CastAheadConfig.DungeonSaves() and "On" or "Off") end },
+        { page = "RaidFeatures", open = "Open Raid", read = function()
             if not SwitchOn("raidMode") then return "Raid (experimental): Off" end
             return "Raid: defensive " .. OnOff(CastAheadConfig.RaidSaves()) .. ", burst " .. OnOff(CastAheadConfig.BurstCalls())
         end },
     }) do
         local text = features:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         text:SetPoint("TOPLEFT", features, "TOPLEFT", 10, -30 - (i - 1) * 24)
-        local open = CastAheadWindow.Button(panel, "Open", 60)
+        local open = CastAheadWindow.Button(panel, row.open, 110)
         open:SetPoint("TOPRIGHT", features, "TOPRIGHT", -10, -26 - (i - 1) * 24)
         open:SetScript("OnClick", function() CastAheadUI.ShowTab(row.page) end)
         table.insert(refreshers, function() text:SetText(row.read()) end)
@@ -1244,11 +1246,15 @@ function BuildRaidFeatures(panel)
     local stage = BuildStage(panel, group)
     local raid = BuildSwitch(panel, "raidMode", { "TOPLEFT", group, "TOPLEFT", 10, -6 }, CastAheadOptions.RaidSavesChanged)
     raid.text:SetTextColor(unpack(T.gold))
-    local raidNote = Note(panel, raid, "Turns raid calls on. Experimental.")
-    local raidSaves = BuildSwitch(panel, "raidSaves", { "TOPLEFT", raidNote, "BOTTOMLEFT", 16, -4 }, CastAheadOptions.RaidSavesChanged)
+    local raidSaves = BuildSwitch(panel, "raidSaves", { "TOPLEFT", raid, "BOTTOMLEFT", 16, -4 }, CastAheadOptions.RaidSavesChanged)
     local savesLine = Note(panel, raidSaves, "Calls a defensive for a dangerous boss debuff on you.")
     local bursts = BuildSwitch(panel, "burstCalls", { "TOPLEFT", savesLine, "BOTTOMLEFT", 0, -4 }, CastAheadOptions.RaidSavesChanged)
-    local burstLine = Note(panel, bursts, "Healers get their own phases for group cooldowns. Other bosses: no call. Burst soon: timed phases only.")
+    local burstLine = Note(panel, bursts, "Calls only bosses with a burst phase in the Guide, never the burst on the pull. Healers get their own phases for group cooldowns. "
+        .. "Burst soon comes only before phases with a set time. Turned back on in a fight, some burst calls wait for the next boss.")
+    Column(panel, function(w)
+        savesLine:SetWidth(w - 36)
+        burstLine:SetWidth(w - 36)
+    end)
     local burstSoon, soonLabel = BuildSlider(panel, {
         key = "burstLeadSeconds",
         default = 0,
@@ -1270,9 +1276,9 @@ function BuildRaidFeatures(panel)
     local function Paint()
         local alpha = SwitchOn("raidMode") and 1 or OFF_ALPHA
         for _, w in ipairs({ raidSaves, bursts, burstSoon, soonLabel, savesLine, burstLine }) do w:SetAlpha(alpha) end
-        -- Three switch rows with their notes, the slider caption, the slider and its end labels.
-        stage.Fit(6 + 3 * raid:GetHeight() + 2 * 4 + raidNote:GetStringHeight() + savesLine:GetStringHeight()
-            + burstLine:GetStringHeight() + 3 * 2 + 8 + soonLabel:GetStringHeight() + 12 + burstSoon:GetHeight() + 14 + 10)
+        -- Three switch rows, two notes, the slider caption, the slider and its end labels.
+        stage.Fit(6 + 3 * raid:GetHeight() + 2 * 4 + savesLine:GetStringHeight()
+            + burstLine:GetStringHeight() + 2 * 2 + 8 + soonLabel:GetStringHeight() + 12 + burstSoon:GetHeight() + 14 + 10)
     end
     table.insert(refreshers, Paint)
     Paint()
@@ -1281,10 +1287,10 @@ function BuildRaidFeatures(panel)
     local text = shared:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     text:SetJustifyH("LEFT")
     text:SetPoint("LEFT", shared, "LEFT", 10, 0)
-    text:SetPoint("RIGHT", shared, "RIGHT", -80, 0)
+    text:SetPoint("RIGHT", shared, "RIGHT", -130, 0)
     text:SetTextColor(unpack(T.muted))
     text:SetText("Boss mod calls, early warning and buttons come from Defensives.")
-    local open = CastAheadWindow.Button(shared, "Open", 60)
+    local open = CastAheadWindow.Button(shared, "Open Defensives", 110)
     open:SetPoint("RIGHT", shared, "RIGHT", -10, 0)
     open:SetScript("OnClick", function() CastAheadUI.ShowTab("Defensives") end)
 end
@@ -1783,8 +1789,7 @@ function BuildSounds(panel)
     end)
     Label(all, "Volume follows"):SetPoint("LEFT", channel, "LEFT", -100, 0)
     Tip(channel, "Volume follows", "Which of the game's volume sliders (Options > Sound) controls the calls. Master follows the master volume only. Pick Dialog to set the calls apart and turn the game's effects down without losing them.")
-    local note = Grey(all, "Debuffs on you and some burst calls use the recorded voice. With Beep they are silent. "
-        .. "A burst call you turn back on starts with the next boss fight.", 20)
+    local note = Grey(all, "Debuffs on you and some burst calls use the recorded voice. With Beep they are silent.", 20)
 
     local own = BuildGroup(panel, "Different for these calls", 100)
     local rows, adding = {}, nil

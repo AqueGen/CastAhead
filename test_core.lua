@@ -4298,7 +4298,7 @@ do
     local text = Text(15)
     check(text:find("head Boss: Entombed Sentinels\ntext Nothing calls a defensive for your role.", 1, true)
         and text:find("head Boss: Sszorak\nhit Venomous Surge from -; defensive: ", 1, true)
-        and text:find("; about 3 s after it lands; 105%; -; debuff on you\nskip Light Hit: no call - takes about 70% of your health, usually survivable", 1, true)
+        and text:find("; about 3 s after it lands; 105%; -; debuff on you\nskip Light Hit: No call - takes about 70% of your health, usually survivable", 1, true)
         and text:find("Boss: Twin Fangs\n", 1, true) and text:find("Boss: Ula'tek\n", 1, true)
         and text:find("; as it lands; 135%", 1, true) and not text:find("burst", 1, true),
         "raid guide: every boss, the role's calls then the skips, no burst part while bursts are off, got " .. text)
@@ -4312,8 +4312,8 @@ do
     CastAheadBurstWindows[3421] = nil
     CastAheadDB.raidSaves = true
     text = Text(15)
-    check(text:find("burst Burst\ntext   |cffaaaaaaDig In.|r\ntext   1:51 top players burst here", 1, true)
-        and text:find("Boss: Ula'tek\n.-burst Burst\ntext   |cffaaaaaano burst window %- burst on the pull, then on cooldown|r"),
+    check(text:find("burst Burst\ntext |cffaaaaaaDig In.|r\ntext 1:51 top players burst here", 1, true)
+        and text:find("Boss: Ula'tek\n.-burst Burst\ntext |cffaaaaaaNo burst window %- burst on the pull, then on cooldown|r"),
         "raid guide: the Burst section has the note and the windows, a boss with no burst data says so, got " .. text)
     CastAheadDB.raidSaves = nil
     text = Text(15)
@@ -4328,7 +4328,7 @@ do
         "raid guide: Normal has no defensive data")
     text = Text(16)
     check(text:find("Mythic Only", 1, true) and text:find("Judged on Heroic", 1, true)
-        and text:find("Venomous Surge: no call - the deadly part comes 14 s after it lands, too late for a call", 1, true),
+        and text:find("Venomous Surge: No call - the deadly part comes 14 s after it lands, too late for a call", 1, true),
         "raid guide: Mythic shows its own call, the borrowed verdict and the late skip, got " .. text)
     role = "TANK"
     text = Text(15)
@@ -4445,13 +4445,13 @@ do
         local greyOk, seen = true, 0
         for _, item in ipairs(CastAheadSaves.Guide(9000)) do
             if item.kind == "hit" then seen = seen + 1 end
-            if (item.kind ~= "head" or item.text == "Trash") and not item.off then greyOk = false end
+            if (item.kind == "head") == (item.off == true) then greyOk = false end
         end
-        check(greyOk and seen == 7, "with calls off the dungeon guide lists every hit greyed and the Trash heading too, got " .. seen)
+        check(greyOk and seen == 7, "with calls off the dungeon guide lists every hit greyed and every heading plain, got " .. seen)
         CastAheadDB = savedAll
         CastAheadDB.raidMode, CastAheadDB.burstCalls = true, true
         local with = GuideText(CastAheadSaves.Guide(9000))
-        check(with:find("Boss: Abe\n.-burst Burst\ntext   |cffaaaaaaPhase.|r")
+        check(with:find("Boss: Abe\n.-burst Burst\ntext |cffaaaaaaPhase.|r")
             and with:find("Boss: Zed\ntext Nothing calls a defensive for your role.\nburst Burst", 1, true)
             and not with:find("Elsewhere", 1, true) and not with:find("Trash\nburst", 1, true),
             "the dungeon guide adds each of its bosses' burst lines, lists a boss with only burst data, keeps trash plain, got " .. with)
@@ -4460,7 +4460,7 @@ do
     check(text:find("hit Zap from -; defensive: spell:104773,item:5512,item:nil; -; -; Kick comes first; boss timer", 1, true),
         "a boss hit has its call, its buttons in order, what comes first and how it is heard, got " .. text)
     check(text:find("Burn from ground effect; defensive: [^\n]*debuff on you"), "a debuff-only hit says it lands on you")
-    check(text:find("Ache from Grunt; [^\n]*Not heard: no call; not heard"), "a hit nothing announces says that it gets no call")
+    check(text:find("Ache from Grunt; [^\n]*No call: CastAhead has no way to notice this hit; not heard"), "a hit nothing announces says that it gets no call")
     check(text:find("Bolt from Caster; [^\n]*; about 12s after the pull, then every 20s; "),
         "a cast with one cooldown gives its first cast and its period")
     check(text:find("9s, 16s, 9s x2, repeating", 1, true), "a cooldown cycle is spelled out, repeats folded")
@@ -5836,7 +5836,7 @@ do
         for i = madeBefore + 1, #made do
             local t = made[i].kind == "CheckButton" and rawget(made[i], "text")
             if t then boxes[rawget(t, "value")] = true end
-            if rawget(made[i], "buttonText") == "Open" then opens[#opens + 1] = made[i] end
+            if (rawget(made[i], "buttonText") or ""):find("^Open ") then opens[#opens + 1] = made[i] end
         end
         for _, key in ipairs({ "saveCalls", "raidMode", "raidSaves", "burstCalls", "bossAdapter" }) do
             check(not boxes[CastAheadOptions.Switches[key].label], "General has no " .. key .. " checkbox")
@@ -5884,7 +5884,7 @@ do
         check(#wrong == 0, "each feature switch is built once across General and Features, got " .. table.concat(wrong, ","))
         local tests = 0
         for i = madeBefore + 1, #made do
-            if rawget(made[i], "buttonText") == "Test" then tests = tests + 1 end
+            if rawget(made[i], "buttonText") == "Test" and made[i].points[1] == "LEFT" then tests = tests + 1 end
         end
         check(tests == 0, "General has no feature Test button, got " .. tests)
     end
@@ -5944,7 +5944,7 @@ do
         local raid, raidSaves, bursts = Frame("Raid (experimental)"), Frame("Defensive calls in raids"), Frame("Burst windows")
         local tests = {}
         for _, f in ipairs(made) do
-            if rawget(f, "buttonText") == "Test" then tests[#tests + 1] = f end
+            if rawget(f, "buttonText") == "Test" and f.points[1] == "LEFT" then tests[#tests + 1] = f end
         end
         check(raid and raidSaves and bursts and #tests == 2,
             "with the raid switch off its two children and both Test buttons are still built")
@@ -5958,6 +5958,12 @@ do
             "both Test buttons stay bright while their sections are off")
         CastAheadDB = { raidMode = true }
         ShowFeaturePages(host)
+        for _, fs in ipairs(texts) do
+            local v = rawget(fs, "value") or ""
+            if v:find("^Calls a defensive for a dangerous") or v:find("^Calls only bosses with a burst phase") then
+                check(fs.width == raid.points[2].parent.columnW - 36, "an indented note ends inside its box, got " .. tostring(fs.width))
+            end
+        end
         check(raidSaves.alpha == 1 and bursts.alpha == 1 and tests[2].alpha ~= 0.35,
             "with the raid switch on its section is not dimmed")
         CastAheadDB = { raidSaves = true, burstCalls = true }
@@ -6094,20 +6100,22 @@ do
         CastAheadOptions.Refresh()
         check(not canvas.shown and group.h == 124, "a box narrower than 260 hides the picture and the group shrinks back")
         ;(function()
-            local note, play
+            local note, play, hint
             for _, fs in ipairs(texts) do
                 if rawget(fs, "value") == "Plays the call sound. Off silences the addon." then note = fs end
+                if (rawget(fs, "value") or ""):find("^Best done near") then hint = fs end
             end
             for _, b in ipairs(made) do
-                if not play and rawget(b, "buttonText") == "Play" then play = b end
+                if not play and rawget(b, "buttonText") == "Test" and b.points[1] == "TOPRIGHT" then play = b end
             end
             for _, case in ipairs({ { 1304, 1304 - 380 - 8 }, { 400, 400 } }) do
                 group.parent.w = 16 + case[1]
                 CastAheadOptions.ShowPanel(host, "General")
+                check(hint and hint.width == case[2] - 172, "the hint beside Size and position wraps in a group " .. case[2] .. " wide")
                 check(note and note.width == case[2] - 20, "a note wraps to the group width " .. case[2] .. ", got "
                     .. tostring(note and note.width))
                 check(play and play.points and play.points[1] == "TOPRIGHT" and play.points[4] == -10,
-                    "the Play button stays at the right end of a group " .. case[2] .. " wide, got "
+                    "the Test button stays at the right end of a group " .. case[2] .. " wide, got "
                     .. tostring(play and play.points and play.points[4]))
             end
         end)()
@@ -6233,8 +6241,7 @@ do
         check(okDev, "the Development page builds headless " .. tostring(errDev))
         local okSounds, errSounds = pcall(CastAheadOptions.ShowPanel, host, "Sounds")
         check(okSounds, "the Sounds page builds headless " .. tostring(errSounds))
-        for _, s in ipairs({ "Debuffs on you and some burst calls use the recorded voice. With Beep they are silent. "
-            .. "A burst call you turn back on starts with the next boss fight.", "None. All 21 calls play: Voice." }) do
+        for _, s in ipairs({ "Debuffs on you and some burst calls use the recorded voice. With Beep they are silent.", "None. All 21 calls play: Voice." }) do
             local found
             -- The Sounds page may have been built by an earlier case, outside `texts`.
             for _, f in ipairs(allFrames) do
@@ -6245,12 +6252,12 @@ do
             check(found, "the Sounds page says: " .. s)
         end
         for _, s in ipairs({ "Plays the call sound. Off silences the addon.", "Calls play: Voice",
-            "Puts the predictions on the game's encounter timeline.", "Turns raid calls on. Experimental.",
-            "Adds the Development page. Changes no calls.",
+            "Puts the predictions on the game's encounter timeline.", "Adds the Development page. Changes no calls.",
             "Copy the files off and clear the journal here when it asks.",
             "A panel to mark a wrong call while recording.",
             "Calls a defensive for a dangerous boss debuff on you.",
-            "Healers get their own phases for group cooldowns. Other bosses: no call. Burst soon: timed phases only.",
+            "Calls only bosses with a burst phase in the Guide, never the burst on the pull. Healers get their own phases for group cooldowns. "
+                .. "Burst soon comes only before phases with a set time. Turned back on in a fight, some burst calls wait for the next boss.",
             "Puts every setting back to a new install. Recorded data stays.",
             "Adds calls for boss abilities DBM or BigWigs announce.",
             "Boss mods, early warning and buttons also apply to raid defensive calls." }) do
@@ -6258,7 +6265,6 @@ do
         end
         for _, chain in ipairs({
             { "Feed the Blizzard timeline", "Puts the predictions on the game's encounter timeline.", "Show in BigWigs bars" },
-            { "Raid (experimental)", "Turns raid calls on. Experimental.", "Defensive calls in raids" },
             { "Defensive calls in raids", "Calls a defensive for a dangerous boss debuff on you.", "Burst windows" },
             { "Record everything", "Copy the files off and clear the journal here when it asks.", "Mark panel" },
         }) do
@@ -6471,12 +6477,12 @@ do
 
         local plays, previews = {}, {}
         for _, b in ipairs(made) do
-            if rawget(b, "buttonText") == "Play" then plays[#plays + 1] = b end
+            if rawget(b, "buttonText") == "Test" and b.points[1] == "TOPRIGHT" then plays[#plays + 1] = b end
         end
         local realPreview = CastAheadCore.PreviewAdvice
         CastAheadCore.PreviewAdvice = function(advice) previews[#previews + 1] = advice end
         if plays[1] then plays[1].handlers.OnClick(plays[1]) end
-        check(#plays == 1 and #previews == 1 and previews[1] == CastAheadMatch.ADVICE.KICK, "General's one Play button plays the kick call")
+        check(#plays == 1 and #previews == 1 and previews[1] == CastAheadMatch.ADVICE.KICK, "General's one Test button plays the kick call")
         CastAheadCore.PreviewAdvice = realPreview
         SoundsPageTest(host, allFrames)
 
@@ -6960,6 +6966,28 @@ do
                 more.handlers.OnClick(more)
                 check(not Row("Light") and not Row("Late") and more.buttonText == "Show 2 without a call", "a second click hides them again")
             end
+            local timed = Row("Timed")
+            local page = timed.parent.parent.parent
+            local savedWidth, at, wide, heading = page.GetWidth, {}, {}, nil
+            for _, key in ipairs({ "when", "note", "health" }) do
+                timed[key].SetPoint = function(_, _, _, _, x, y) at[key] = { x, y } end
+                timed[key].SetWidth = function(_, w) wide[key] = w end
+            end
+            timed.item.when, timed.item.note = "about 12s after the pull", "A note"
+            CastAheadSaves.RaidGuide = function() return { { kind = "head", text = "Boss: Abe" }, timed.item } end
+            local function At(width)
+                page.GetWidth = function() return width end
+                CastAheadUI.RefreshSaves()
+                for _, fs in ipairs(timed.parent.fontStrings) do if (fs.value or ""):find("When|r", 1, true) then heading = fs.shown end end
+            end
+            At(424)
+            check(at.when[1] == 15 and at.when[2] < -15 and at.note[1] == 15 and at.note[2] < at.when[2] and wide.when == 405 and wide.note == 405,
+                "in a small window the time and the note stand under the hit, inside the page, got " .. tostring(at.when[1]) .. " " .. tostring(wide.when))
+            check(timed.when.value == "About 12s after the pull" and heading == false, "the time reads as a sentence and has no column heading")
+            check(at.health[1] + wide.health == 420, "the whole table fits the page")
+            At(1000)
+            check(at.when[2] == -5 and at.when[1] > 15 and heading == true, "in a wide window the time is a column again")
+            page.GetWidth = savedWidth
             CastAheadSaves.RaidGuide = savedGuide
             for _, frame in ipairs(sized) do frame.GetHeight = nil end
             f:Hide()
@@ -7644,7 +7672,7 @@ do
         [3101] = { [8] = { name = "Kystia Manaheart", { event = 610, target = "Light Infusion" } } } }
     check(B.Clock(197) == "3:17" and B.Clock(59.6) == "1:00", "burst guide: clock formats m:ss")
     local text = Guide(16)
-    check(text == "Nek'zali\n  no burst window - burst on the pull, then on cooldown\n\n"
+    check(text == "Nek'zali\n  No burst window - burst on the pull, then on cooldown\n\n"
         .. "Ula'tek\n  1:48 healers burst here\n  2:26 Venomous Heart\n  4:55 Venomous Heart\n\n"
         .. "Vashnik\n  Hold windows.\n  0:03 burst on the pull\n  2:08 top players burst here",
         "burst guide: every boss by name, windows by time, healer windows marked, got " .. text)
@@ -7791,6 +7819,32 @@ do
         "spec bar: a one-spec class keeps the bar, for picking another class")
     local ok = pcall(CastAheadWindow.PaintSpecBars)
     check(ok, "spec bar: repainting every bar works")
+    do
+        local savedCreate, savedClasses, savedInfo, made, width = CreateFrame, GetNumClasses, C_CreatureInfo, {}, 424
+        GetNumSpecializations = function() return 3 end
+        GetSpecializationInfo = function(i) return 264 + i, "Spec" .. i, "", 1 end
+        GetNumClasses, C_CreatureInfo = function() return 1 end, { GetClassInfo = function() return { className = "Warlock" } end }
+        CreateFrame = function(...)
+            local f = savedCreate(...)
+            f.SetWidth = function(self, w) self.w = w end
+            made[#made + 1] = f
+            return f
+        end
+        host.GetWidth = function() return width end
+        CastAheadWindow.SpecBar(host, 0, 0, function() end)
+        CreateFrame = savedCreate
+        local function Widths()
+            CastAheadWindow.PaintSpecBars()
+            local out = {}
+            for _, f in ipairs(made) do if f.parent == host and (f.shown or f == made[1]) and f.w then out[#out + 1] = f.w .. "@" .. f.points[4] end end
+            return table.concat(out, " ")
+        end
+        check(Widths() == "110@0 100@114 100@218 100@322", "spec bar: a small window narrows the class list to give the specs room, got " .. Widths())
+        width = 1000
+        check(Widths() == "150@0 150@154 150@308 150@462", "spec bar: a wide window keeps every button at full width, got " .. Widths())
+        GetNumClasses, C_CreatureInfo = savedClasses, savedInfo
+        host.GetWidth = nil
+    end
     GetNumSpecializations, GetSpecializationInfo = nil, nil
 end
 

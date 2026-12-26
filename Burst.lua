@@ -290,7 +290,7 @@ function B.BossLines(list)
     table.sort(sorted, function(a, b) return (a.release or -1) < (b.release or -1) end)
     if list.note then lines[#lines + 1] = "  " .. GREY .. list.note .. "|r" end
     for _, w in ipairs(sorted) do lines[#lines + 1] = WindowLine(w) end
-    if #sorted == 0 then lines[#lines + 1] = "  " .. GREY .. "no burst window - burst on the pull, then on cooldown|r" end
+    if #sorted == 0 then lines[#lines + 1] = "  " .. GREY .. "No burst window - burst on the pull, then on cooldown|r" end
     return lines
 end
 
