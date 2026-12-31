@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.0](https://github.com/AqueGen/CastAhead/compare/v0.30.0...v0.31.0) (2026-12-31)
+
+
+### Features
+
+* Season 3 dungeons and raid as a draft, and a season switch ([#140](https://github.com/AqueGen/CastAhead/issues/140)) ([738d13f](https://github.com/AqueGen/CastAhead/commit/738d13f07a8eed26542429e47098c864b5155cbb))
+
 ## [0.30.0](https://github.com/AqueGen/CastAhead/compare/v0.29.1...v0.30.0) (2026-12-26)
 
 
