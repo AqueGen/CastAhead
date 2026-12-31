@@ -1536,9 +1536,10 @@ function BuildReport(panel)
             end
             return out
         end
-        local dungeons = {}
-        for id, data in pairs(CastAheadData) do dungeons[#dungeons + 1] = { id = id, name = data.name or tostring(id) } end
-        for _, d in ipairs(SortedBy(dungeons, "name")) do out[#out + 1] = { text = d.name, value = d.id } end
+        for _, season in ipairs(CastAheadSeasons.List()) do
+            out[#out + 1] = { text = season.name, header = true }
+            for _, d in ipairs(CastAheadSeasons.Dungeons(season)) do out[#out + 1] = { text = d.name, value = d.id } end
+        end
         return out
     end, function()
         if reportKind == "burst" then return pick.boss end
