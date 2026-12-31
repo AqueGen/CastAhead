@@ -296,7 +296,7 @@ local BuildGuide, RefreshGuide = GuidePage(function() return CastAheadSaves.Guid
     function()
         return { CastAheadSaves.EP_NOTE, CastAheadConfig.BurstCalls() and CastAheadSaves.BURST_CAVEAT or nil }
     end)
-local BuildRaidGuide, RefreshRaidGuide = GuidePage(function() return CastAheadSaves.RaidGuide(CastAheadWindow.RaidDifficulty()) end,
+local BuildRaidGuide, RefreshRaidGuide = GuidePage(function() return CastAheadSaves.RaidGuide(CastAheadWindow.RaidDifficulty(), CastAheadWindow.Season()) end,
     function() return CastAheadConfig.RaidSaves() end, "raidSaves", "Raid defensive calls are off.", "Health in 8 s",
     function() return { CastAheadSaves.RAID_EP_NOTE, CastAheadSaves.RAID_CAVEAT } end)
 

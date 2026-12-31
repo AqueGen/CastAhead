@@ -5,15 +5,21 @@ CastAheadSeasons = {}
 local S = CastAheadSeasons
 
 local list = {}
+local DUNGEON_DIFFICULTY = 8
 
 local function Merge(into, from)
     for key, value in pairs(from or {}) do into[key] = value end
 end
 
-local function Register(id, name, data, draft)
-    local dungeons = {}
+local function Register(id, name, data, raidDefensives, burstWindows, draft)
+    local dungeons, raids = {}, {}
+    for _, entry in pairs(raidDefensives or {}) do raids[entry.encounter] = true end
+    for encounterID, byDifficulty in pairs(burstWindows or {}) do
+        if next(byDifficulty) ~= DUNGEON_DIFFICULTY then raids[encounterID] = true end
+    end
     for instanceID in pairs(data) do dungeons[instanceID] = true end
-    list[#list + 1] = { id = id, name = name, label = draft and name .. " (draft)" or name, draft = draft, dungeons = dungeons }
+    list[#list + 1] = { id = id, name = name, label = draft and name .. " (draft)" or name, draft = draft,
+        dungeons = dungeons, raids = raids }
     table.sort(list, function(a, b) return a.id < b.id end)
 end
 
@@ -34,7 +40,8 @@ function S.Add(season)
     Merge(CastAheadBossWindows, season.bossWindows)
     Merge(CastAheadPullWindows, season.pullWindows)
     Merge(CastAheadBurstWindows, season.burstWindows)
-    Register(season.id, season.name, season.data, season.draft)
+    Merge(CastAheadRaidDefensives, season.raidDefensives)
+    Register(season.id, season.name, season.data, season.raidDefensives, season.burstWindows, season.draft)
 end
 
 function S.List()
@@ -84,4 +91,4 @@ function S.Current()
     return list[#list]
 end
 
-Register(2, "Season 2", CastAheadData)
+Register(2, "Season 2", CastAheadData, CastAheadRaidDefensives, CastAheadBurstWindows)

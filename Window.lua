@@ -37,8 +37,8 @@ local RAID_DEFAULT = 15
 local MOVED = { Saves = "Guide", RaidSaves = "RaidGuide", Bursts = "RaidGuide", RaidDefensives = "RaidGuide", Features = "Defensives" }
 
 local frame, titleBar, titleAnchor, scaleDrop, menu, content, grid, raidGrid, scroll, footerText, footerHint
-local pages, order, headers, dungeonButtons, raidButtons, seasonButtons = {}, {}, {}, {}, {}, {}
-local seasonLine, current, dungeon, picked, season, raidDifficulty, raidPicked
+local pages, order, headers, dungeonButtons, raidButtons, seasonRows = {}, {}, {}, {}, {}, {}
+local current, dungeon, picked, season, raidDifficulty, raidPicked
 
 local function Saved()
     CastAheadDB = CastAheadDB or {}
@@ -271,6 +271,11 @@ function W.Dungeon()
     return dungeon
 end
 
+function W.Season()
+    W.Dungeon()
+    return season
+end
+
 function W.RaidDifficulty()
     if not raidPicked then
         local _, kind, difficulty = GetInstanceInfo()
@@ -288,10 +293,12 @@ local function PaintDungeons()
         b:SetBackdropColor(unpack(on and T.selected or T.panel))
         b.label:SetTextColor(unpack(on and T.gold or T.text))
     end
-    for _, b in ipairs(seasonButtons) do
-        local on = b.season == season
-        b:SetBackdropColor(unpack(on and T.selected or T.panel))
-        b.label:SetTextColor(unpack(on and T.gold or T.text))
+    for _, row in ipairs(seasonRows) do
+        for _, b in ipairs(row.buttons) do
+            local on = b.season == season
+            b:SetBackdropColor(unpack(on and T.selected or T.panel))
+            b.label:SetTextColor(unpack(on and T.gold or T.text))
+        end
     end
     for _, b in ipairs(dungeonButtons) do
         local on = b.instanceID == dungeon
@@ -321,12 +328,13 @@ local function LayoutGrid(width)
         b:SetShown(season ~= nil and season.dungeons[b.instanceID] == true)
         if b:IsShown() then shown[#shown + 1] = b end
     end
-    local under = Place(seasonButtons, grid, 0) + PAD
-    seasonLine:ClearAllPoints()
-    seasonLine:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, -under)
-    seasonLine:SetPoint("TOPRIGHT", grid, "TOPRIGHT", 0, -under)
-    grid:SetHeight(Place(shown, grid, under + 1 + PAD))
-    raidGrid:SetHeight(Place(raidButtons, raidGrid, 0))
+    for _, row in ipairs(seasonRows) do
+        local under = Place(row.buttons, row.grid, 0) + PAD
+        row.line:ClearAllPoints()
+        row.line:SetPoint("TOPLEFT", row.grid, "TOPLEFT", 0, -under)
+        row.line:SetPoint("TOPRIGHT", row.grid, "TOPRIGHT", 0, -under)
+        row.grid:SetHeight(Place(row.grid == grid and shown or raidButtons, row.grid, under + 1 + PAD))
+    end
 end
 
 local function PaintMenu()
@@ -475,27 +483,35 @@ local function Build()
     grid = CreateFrame("Frame", nil, content)
     grid:SetPoint("TOPLEFT", content, "TOPLEFT", 0, 0)
     grid:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, 0)
-    seasonLine = grid:CreateTexture(nil, "ARTWORK")
-    seasonLine:SetHeight(1)
-    seasonLine:SetColorTexture(unpack(T.border))
+    raidGrid = CreateFrame("Frame", nil, content)
+    raidGrid:SetPoint("TOPLEFT", content, "TOPLEFT", 0, 0)
+    raidGrid:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, 0)
     local function Refresh()
         PaintDungeons()
         local page = pages[current]
         if page then page.refresh() end
     end
+    for _, parent in ipairs({ grid, raidGrid }) do
+        local row = { grid = parent, buttons = {}, line = parent:CreateTexture(nil, "ARTWORK") }
+        row.line:SetHeight(1)
+        row.line:SetColorTexture(unpack(T.border))
+        for i, s in ipairs(CastAheadSeasons.List()) do
+            local b = W.Button(parent, s.label, 1, false)
+            b.season = s
+            b:SetScript("OnClick", function()
+                if season == s then return end
+                local first = CastAheadSeasons.Dungeons(s)[1]
+                season, dungeon, picked = s, first and first.id, true
+                LayoutGrid(content:GetWidth() or 0)
+                Refresh()
+            end)
+            row.buttons[i] = b
+        end
+        seasonRows[#seasonRows + 1] = row
+    end
     local list = {}
-    for i, s in ipairs(CastAheadSeasons.List()) do
-        local dungeons = CastAheadSeasons.Dungeons(s)
-        for _, d in ipairs(dungeons) do list[#list + 1] = d end
-        local b = W.Button(grid, s.label, 1, false)
-        b.season = s
-        b:SetScript("OnClick", function()
-            if season == s then return end
-            season, dungeon, picked = s, dungeons[1] and dungeons[1].id, true
-            LayoutGrid(content:GetWidth() or 0)
-            Refresh()
-        end)
-        seasonButtons[i] = b
+    for _, s in ipairs(CastAheadSeasons.List()) do
+        for _, d in ipairs(CastAheadSeasons.Dungeons(s)) do list[#list + 1] = d end
     end
     for i, d in ipairs(list) do
         local b = W.Button(grid, d.name, 1, false)
@@ -506,18 +522,12 @@ local function Build()
         end)
         dungeonButtons[i] = b
     end
-    raidGrid = CreateFrame("Frame", nil, content)
-    raidGrid:SetPoint("TOPLEFT", content, "TOPLEFT", 0, 0)
-    raidGrid:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, 0)
-    raidGrid:SetHeight(ENTRY_H)
     for i, d in ipairs(RAID_DIFFICULTIES) do
         local b = W.Button(raidGrid, d[2], 1, false)
         b.difficultyID = d[1]
         b:SetScript("OnClick", function(self)
             raidDifficulty, raidPicked = self.difficultyID, true
-            PaintDungeons()
-            local page = pages[current]
-            if page then page.refresh() end
+            Refresh()
         end)
         raidButtons[i] = b
     end
