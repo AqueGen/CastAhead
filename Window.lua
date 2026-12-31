@@ -487,7 +487,7 @@ local function Build()
     for i, s in ipairs(CastAheadSeasons.List()) do
         local dungeons = CastAheadSeasons.Dungeons(s)
         for _, d in ipairs(dungeons) do list[#list + 1] = d end
-        local b = W.Button(grid, s.draft and s.name .. " (draft)" or s.name, 1, false)
+        local b = W.Button(grid, s.label, 1, false)
         b.season = s
         b:SetScript("OnClick", function()
             if season == s then return end

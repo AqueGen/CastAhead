@@ -13,7 +13,7 @@ end
 local function Register(id, name, data, draft)
     local dungeons = {}
     for instanceID in pairs(data) do dungeons[instanceID] = true end
-    list[#list + 1] = { id = id, name = name, draft = draft, dungeons = dungeons }
+    list[#list + 1] = { id = id, name = name, label = draft and name .. " (draft)" or name, draft = draft, dungeons = dungeons }
     table.sort(list, function(a, b) return a.id < b.id end)
 end
 

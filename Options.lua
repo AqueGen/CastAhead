@@ -1537,7 +1537,7 @@ function BuildReport(panel)
             return out
         end
         for _, season in ipairs(CastAheadSeasons.List()) do
-            out[#out + 1] = { text = season.name, header = true }
+            out[#out + 1] = { text = season.label, header = true }
             for _, d in ipairs(CastAheadSeasons.Dungeons(season)) do out[#out + 1] = { text = d.name, value = d.id } end
         end
         return out
