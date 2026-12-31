@@ -420,6 +420,7 @@ StaticPopupDialogs = {}
 
 dofile("Config.lua")
 dofile("Match.lua")
+dofile("Seasons.lua")
 dofile("Lists.lua")
 dofile("Saves.lua")
 dofile("Burst.lua")
@@ -7166,6 +7167,7 @@ do
     local here
     GetInstanceInfo = function() return "d", "party", 0, "", 0, 0, false, here end
     CastAheadData = { [1] = { name = "Alpha" }, [2] = { name = "Beta" } }
+    dofile("Seasons.lua")
     local made = {}
     CreateFrame = function(kind, name, ...)
         local f = savedCreate(kind, name, ...)
@@ -7199,6 +7201,94 @@ do
     check(W.Dungeon() == 2, "a clicked dungeon stays selected wherever the player goes")
     CastAheadData, GetInstanceInfo, CreateFrame = savedData, savedInfo, savedCreate
     UIParent, CastAheadDB = nil, nil
+    dofile("Seasons.lua")
+end
+
+do
+    local names = { "CastAheadData", "CastAheadPriority", "CastAheadExtra", "CastAheadTraits", "CastAheadDefensives",
+        "CastAheadBossCadence", "CastAheadBossDelays", "CastAheadBossWindows", "CastAheadPullWindows",
+        "CastAheadBurstWindows", "CastAheadRaidDefensives", "C_ChallengeMode", "GetInstanceInfo", "CreateFrame", "CastAheadDB" }
+    local saved = {}
+    for _, name in ipairs(names) do saved[name] = _G[name] end
+    CastAheadData = { [1] = { name = "Alpha" }, [2] = { name = "Beta", { spell = 5 } } }
+    CastAheadPriority = { [5] = "KICK", [6] = "AOE" }
+    CastAheadExtra, CastAheadTraits = { [2] = { {} } }, { [1] = {}, [2] = {} }
+    CastAheadDefensives = { spells = { [5] = "old" }, alias = {} }
+    CastAheadBossCadence, CastAheadBossDelays, CastAheadBossWindows = {}, {}, {}
+    CastAheadPullWindows = {}
+    CastAheadBurstWindows = { [11] = { [15] = { name = "Old Boss" } }, [12] = { [8] = { name = "Dungeon Boss" } } }
+    CastAheadRaidDefensives = { [90] = { name = "Old Hit", boss = "Old Boss", encounter = 11, [15] = { DAMAGER = true, delay = 0, ep = { DAMAGER = 120 } } } }
+    dofile("Seasons.lua")
+    local S = CastAheadSeasons
+    S.Add({ id = 3, name = "Season 3", draft = true, data = { [2] = { name = "Beta", { spell = 7 } }, [3] = { name = "Gamma" } },
+        priority = { [7] = "TANK" }, defensives = { spells = { [7] = "new" }, alias = { [8] = 7 } }, bossDelays = { [7] = 2 },
+        raidDefensives = { [91] = { name = "New Hit", boss = "New Boss", encounter = 21, [15] = { DAMAGER = true, delay = 0, ep = { DAMAGER = 130 } } } },
+        burstWindows = { [22] = { [16] = { name = "Burst Boss" } } } })
+    local two, three = S.Get(2), S.Get(3)
+    check(#S.List() == 2 and S.Of(1) == two and S.Of(3) == three, "each dungeon belongs to its season")
+    check(S.Of(2) == three and CastAheadData[2][1].spell == 7 and #CastAheadData[2] == 1,
+        "a dungeon that comes back carries only the newer season's rows")
+    check(CastAheadExtra[2] == nil and CastAheadTraits[2] == nil and CastAheadTraits[1] ~= nil,
+        "and drops what the older season knew about its creatures")
+    check(CastAheadPriority[6] == "AOE" and CastAheadPriority[7] == "TANK" and CastAheadDefensives.spells[5] == "old"
+        and CastAheadDefensives.alias[8] == 7 and CastAheadBossDelays[7] == 2, "the other season's calls stay")
+    check(two.raids[11] and not two.raids[12] and three.raids[21] and three.raids[22] and not three.raids[11],
+        "a raid boss belongs to its season and a dungeon boss is not a raid boss")
+    local function Heads(season)
+        local out = {}
+        for _, item in ipairs(CastAheadSaves.RaidGuide(15, season)) do
+            if item.kind == "head" then out[#out + 1] = item.text end
+        end
+        return table.concat(out, ",")
+    end
+    check(Heads(two):find("Old Boss", 1, true) and not Heads(two):find("New Boss", 1, true)
+        and Heads(three):find("New Boss", 1, true) and not Heads(three):find("Old Boss", 1, true),
+        "the raid guide lists only the bosses of the picked season, got " .. Heads(two) .. " / " .. Heads(three))
+    local pool = {}
+    C_ChallengeMode = { GetMapTable = function() return pool end,
+        GetMapUIInfo = function(id) return "n", id, 0, 0, 0, id - 100 end }
+    check(S.Current() == two, "with no list from the game a draft is not the current season")
+    pool = { 102, 103 }
+    check(S.Current() == three, "the season is the one whose dungeons the game lists")
+    pool = { 101, 555 }
+    check(S.Current() == two, "a dungeon with no data does not count")
+
+    pool = { 102, 103 }
+    local here
+    GetInstanceInfo = function() return "d", "party", 0, "", 0, 0, false, here end
+    local made = {}
+    CreateFrame = function(kind, name, ...)
+        local f = saved.CreateFrame(kind, name, ...)
+        local setScript = f.SetScript
+        f.SetScript = function(self, script, fn)
+            setScript(self, script, fn)
+            if script == "OnClick" then rawset(self, "onClick", fn) end
+        end
+        if name == "CastAheadMainWindow" then
+            f.GetWidth = function() return 900 end
+            f.GetHeight = function() return 560 end
+        end
+        made[#made + 1] = f
+        return f
+    end
+    UIParent = { GetWidth = function() return 1920 end, GetHeight = function() return 1080 end }
+    CastAheadDB = {}
+    DofileWindow()
+    local W = CastAheadWindow
+    check(W.Dungeon() == 2, "the window opens on the current season's first dungeon")
+    here = 1
+    check(W.Dungeon() == 1, "inside a dungeon of another season it opens on that dungeon")
+    here = nil
+    local refreshed = 0
+    W.Register("TestS", "Dungeon", function() end, function() refreshed = refreshed + 1 end)
+    W.Show("TestS")
+    for _, b in ipairs(made) do
+        if rawget(b, "season") == two then b.onClick(b) end
+    end
+    check(W.Dungeon() == 1 and refreshed == 2, "picking a season shows its first dungeon and refreshes the page")
+    for _, name in ipairs(names) do _G[name] = saved[name] end
+    UIParent = nil
+    dofile("Seasons.lua")
 end
 
 do

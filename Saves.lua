@@ -548,7 +548,8 @@ local function RaidHits(entries, difficultyID, role, off)
     return calls
 end
 
-function S.RaidGuide(difficultyID)
+function S.RaidGuide(difficultyID, season)
+    local function Listed(encounterID) return not season or season.raids[encounterID] end
     local off, burst = not CastAheadConfig.RaidSaves(), CastAheadConfig.BurstCalls()
     local role = S.ViewRole()
     local bosses = {}
@@ -564,11 +565,13 @@ function S.RaidGuide(difficultyID)
     end
     -- The burst table lists every boss of the difficulty, windows or not.
     for _, b in ipairs(CastAheadBurst and CastAheadBurst.Bosses and CastAheadBurst.Bosses(difficultyID) or {}) do
-        local boss = Boss(b.encounter, b.name)
-        if burst then boss.burst = CastAheadBurst.BossLines(b.list) end
+        if Listed(b.encounter) then
+            local boss = Boss(b.encounter, b.name)
+            if burst then boss.burst = CastAheadBurst.BossLines(b.list) end
+        end
     end
     for id, entry in pairs(CastAheadRaidDefensives or {}) do
-        if entry[difficultyID] or (entry.skip and entry.skip[difficultyID]) then
+        if Listed(entry.encounter) and (entry[difficultyID] or (entry.skip and entry.skip[difficultyID])) then
             local b = Boss(entry.encounter, entry.boss)
             b.entries[#b.entries + 1] = { id = id, entry = entry }
         end

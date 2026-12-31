@@ -3,6 +3,15 @@
 dofile("Data.lua")
 dofile("Priority.lua")
 dofile("Traits.lua")
+dofile("SaveButtons.lua")
+dofile("Defensives.lua")
+dofile("BossCadence.lua")
+dofile("BossDelays.lua")
+dofile("BossWindows.lua")
+dofile("BurstWindows.lua")
+dofile("RaidDefensives.lua")
+dofile("Seasons.lua")
+dofile("Season3.lua")
 dofile("Match.lua")
 
 local M = CastAheadMatch
@@ -462,26 +471,21 @@ M.PlayerRole = savedPlayerRole
 M.SpecRole = function() return nil end
 check(M.Advice(saveRow) == M.ADVICE.AOE, "outside the game no role means no save call")
 
-dofile("SaveButtons.lua")
 dofile("SaveDurations.lua")
 for id, d in pairs(CastAheadSaveDurations) do
     check(type(d) == "number" and d > 0 and d <= 60, "save duration " .. id .. " is between 0 and 60 seconds")
 end
-dofile("Defensives.lua")
-dofile("BossCadence.lua")
 for id, c in pairs(CastAheadBossCadence) do
     local row = CastAheadDefensives.spells[id]
     check(row and row.boss ~= "", "boss cadence " .. id .. " belongs to a boss row")
     check(type(c.first) == "number" and type(c.cd) == "table" and type(c.steady) == "boolean", "boss cadence " .. id .. " has first, cd and steady")
     for _, gap in ipairs(c.cd) do check(type(gap) == "number" and gap > 0, "boss cadence " .. id .. " gaps are positive numbers") end
 end
-dofile("BossDelays.lua")
 for id, d in pairs(CastAheadBossDelays) do
     check(CastAheadDefensives.spells[id] or CastAheadDefensives.spells[CastAheadDefensives.alias[id] or 0],
         "boss delay " .. id .. " belongs to a defensive row or its alias")
     check(type(d) == "number" and d > 0 and d <= 15, "boss delay " .. id .. " is a positive number of seconds up to 15")
 end
-dofile("BossWindows.lua")
 check(type(CastAheadPullWindows) == "table", "pull windows ship with the boss windows")
 for id, byRole in pairs(CastAheadPullWindows) do
     check(type(id) == "number" and id > 0 and id < 100000, "pull window key " .. tostring(id) .. " is an encounter id")
@@ -502,7 +506,6 @@ for id, byRole in pairs(CastAheadBossWindows) do
         check(listed, name .. " lists its main hit")
     end
 end
-dofile("BurstWindows.lua")
 check(M.ADVICE.SOON and M.ADVICE.SOON.say == "burst soon", "SOON advice says burst soon")
 check(M.ADVICE.BURST and M.ADVICE.BURST.say == "burst now", "BURST advice says burst now")
 for enc, byDifficulty in pairs(CastAheadBurstWindows) do

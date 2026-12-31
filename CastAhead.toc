@@ -33,6 +33,8 @@ BossWindows.lua
 BurstWindows.lua
 Traits.lua
 Packs.lua
+Seasons.lua
+Season3.lua
 Match.lua
 Lists.lua
 Saves.lua
