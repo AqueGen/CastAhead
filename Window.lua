@@ -38,7 +38,7 @@ local MOVED = { Saves = "Guide", RaidSaves = "RaidGuide", Bursts = "RaidGuide", 
 
 local frame, titleBar, titleAnchor, scaleDrop, menu, content, grid, raidGrid, scroll, footerText, footerHint
 local pages, order, headers, dungeonButtons, raidButtons, seasonButtons = {}, {}, {}, {}, {}, {}
-local current, dungeon, picked, season, raidDifficulty, raidPicked
+local seasonLine, current, dungeon, picked, season, raidDifficulty, raidPicked
 
 local function Saved()
     CastAheadDB = CastAheadDB or {}
@@ -321,7 +321,11 @@ local function LayoutGrid(width)
         b:SetShown(season ~= nil and season.dungeons[b.instanceID] == true)
         if b:IsShown() then shown[#shown + 1] = b end
     end
-    grid:SetHeight(Place(shown, grid, Place(seasonButtons, grid, 0) + PAD))
+    local under = Place(seasonButtons, grid, 0) + PAD
+    seasonLine:ClearAllPoints()
+    seasonLine:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, -under)
+    seasonLine:SetPoint("TOPRIGHT", grid, "TOPRIGHT", 0, -under)
+    grid:SetHeight(Place(shown, grid, under + 1 + PAD))
     raidGrid:SetHeight(Place(raidButtons, raidGrid, 0))
 end
 
@@ -471,6 +475,9 @@ local function Build()
     grid = CreateFrame("Frame", nil, content)
     grid:SetPoint("TOPLEFT", content, "TOPLEFT", 0, 0)
     grid:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, 0)
+    seasonLine = grid:CreateTexture(nil, "ARTWORK")
+    seasonLine:SetHeight(1)
+    seasonLine:SetColorTexture(unpack(T.border))
     local function Refresh()
         PaintDungeons()
         local page = pages[current]
